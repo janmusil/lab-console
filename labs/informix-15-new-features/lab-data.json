@@ -217,13 +217,14 @@
         {
           "title": "Step 6 • Unique indexes",
           "tag": "UNIQUE",
-          "explanation": "An <strong>invisible unique index still enforces uniqueness</strong> (the second insert fails with error 239). A <strong>disabled</strong> unique index does not: duplicates get in, and enabling the index afterwards fails with error 371. (Errors are expected here.)",
+          "explanation": "An <strong>invisible unique index still enforces uniqueness</strong>: of two inserts with the same <code>id</code> the second fails with error 239. A <strong>disabled</strong> unique index does not: the same two inserts both succeed, so duplicates get in, and enabling the index afterwards fails with error 371. (Errors are expected here.)",
           "commands": [
             "echo \"TRUNCATE TABLE cust;\" | dbaccess lab15 -",
             "echo \"CREATE UNIQUE INDEX uidx_id ON cust (id) INVISIBLE;\" | dbaccess lab15 -",
             "echo \"INSERT INTO cust VALUES (1,'a'); INSERT INTO cust VALUES (1,'b');\" | dbaccess lab15 -",
             "echo \"SET INDEXES uidx_id DISABLED;\" | dbaccess lab15 -",
-            "echo \"INSERT INTO cust VALUES (1,'c');\" | dbaccess lab15 -",
+            "echo \"INSERT INTO cust VALUES (1,'c'); INSERT INTO cust VALUES (1,'d');\" | dbaccess lab15 -",
+            "echo \"SELECT * FROM cust;\" | dbaccess lab15 -",
             "echo \"SET INDEXES uidx_id ENABLED;\" | dbaccess lab15 -",
             "finderr 371"
           ]
