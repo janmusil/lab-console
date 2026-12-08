@@ -11,7 +11,7 @@ ifmx-lab-console/
 │   ├── diagnostics-quickstart/   # 3 labs: diagnostics with onstat/onmode
 │   │   ├── lab-data.json     # labs, steps, commands (stock Informix utilities only)
 │   │   └── scripts.json      # script name -> source shown on hover (optional)
-│   └── informix-for-newbies/     # 7 labs: modes, architecture, config, dbaccess, logs,
+│   └── informix-for-newbies/     # 8 labs: modes, architecture, config, dbspaces, dbaccess, logs,
 │       ├── lab-data.json     #   ontape backup, onbar + Primary Storage Manager
 │       └── scripts.json
 ├── labs-l3-optional/         # NOT mounted: L3 migration lab, needs the L3 helper scripts

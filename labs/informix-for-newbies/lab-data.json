@@ -160,8 +160,92 @@
     },
     {
       "id": "n4",
-      "tabTitle": "4: dbaccess & Demo DB",
-      "title": "Lab 4: dbaccess and the demo database",
+      "tabTitle": "4: Dbspaces & Chunks",
+      "title": "Lab 4: Adding dbspaces and growing them",
+      "description": "A <strong>dbspace</strong> is a logical unit built from one or more <strong>chunks</strong> (files or raw devices). You grow storage by <strong>creating a dbspace</strong>, <strong>adding a chunk</strong> to it, or <strong>extending an extendable chunk</strong>. Sizes passed to <code>onspaces</code> are in <strong>KB</strong>; <code>onstat -d</code> shows <strong>pages</strong> (2 KB here). The lab cleans up after itself in the last step.",
+      "steps": [
+        {
+          "title": "Step 1 • What exists now",
+          "tag": "onstat -d / sysmaster",
+          "explanation": "Start with the current layout: only <strong>rootdbs</strong> with one chunk. The same information is available as SQL from the <strong>sysmaster</strong> database (<code>sysdbspaces</code>, <code>syschunks</code>), which is handy for scripts.",
+          "commands": [
+            "onstat -d | grep -E 'rootdbs|active'",
+            "dbaccess sysmaster - <<< \"SELECT d.name, c.chknum, c.chksize, c.nfree, c.fname FROM sysdbspaces d, syschunks c WHERE d.dbsnum = c.dbsnum ORDER BY 1, 2;\""
+          ]
+        },
+        {
+          "title": "Step 2 • Prepare the chunk file",
+          "tag": "touch / chmod",
+          "explanation": "A chunk is a file (or raw device) that must <strong>exist before</strong> it is added, be owned by <strong>informix</strong>, group <strong>informix</strong>, and have permissions <strong>660</strong>; otherwise <code>onspaces</code> refuses it. Here the chunk files live next to the root chunk.",
+          "commands": [
+            "touch /opt/ibm/data/spaces/datadbs1 && chmod 660 /opt/ibm/data/spaces/datadbs1",
+            "ls -l /opt/ibm/data/spaces"
+          ]
+        },
+        {
+          "title": "Step 3 • Create a dbspace",
+          "tag": "onspaces -c -d",
+          "explanation": "<code>onspaces -c -d &lt;name&gt; -p &lt;path&gt; -o &lt;offset&gt; -s &lt;size KB&gt;</code> creates the dbspace and its first chunk. 50000 KB = 25000 pages of 2 KB. The warning about a level 0 archive is expected: take a new backup after changing the storage layout (Labs 7 and 8).",
+          "commands": [
+            "onspaces -c -d datadbs1 -p /opt/ibm/data/spaces/datadbs1 -o 0 -s 50000",
+            "onstat -d | grep -E 'datadbs1|active'"
+          ]
+        },
+        {
+          "title": "Step 4 • Put a table into the new dbspace",
+          "tag": "CREATE TABLE ... IN",
+          "explanation": "A database lives in one dbspace (here rootdbs), but each table can be placed in any dbspace with <code>IN &lt;dbspace&gt;</code>. Then check the free pages: <code>nfree</code> of the chunk drops by the pages the table uses.",
+          "commands": [
+            "dbaccess sysmaster - <<< \"CREATE DATABASE spacedemo IN rootdbs;\"",
+            "dbaccess spacedemo - <<< \"CREATE TABLE big (id SERIAL, txt CHAR(200)) IN datadbs1; INSERT INTO big (txt) SELECT FIRST 1000 'x' FROM systables a, systables b; SELECT COUNT(*) FROM big;\"",
+            "dbaccess sysmaster - <<< \"SELECT d.name, c.chknum, c.chksize, c.nfree FROM sysdbspaces d, syschunks c WHERE d.dbsnum = c.dbsnum AND d.name = 'datadbs1';\""
+          ]
+        },
+        {
+          "title": "Step 5 • Grow it: add a chunk",
+          "tag": "onspaces -a",
+          "explanation": "<code>onspaces -a &lt;dbspace&gt; -p &lt;path&gt; -o &lt;offset&gt; -s &lt;size KB&gt;</code> adds another chunk to an existing dbspace; the new space is available immediately. The chunk file must be prepared as in Step 2.",
+          "commands": [
+            "touch /opt/ibm/data/spaces/datadbs1_2 && chmod 660 /opt/ibm/data/spaces/datadbs1_2",
+            "onspaces -a datadbs1 -p /opt/ibm/data/spaces/datadbs1_2 -o 0 -s 20000",
+            "onstat -d | grep -E 'datadbs1|active'"
+          ]
+        },
+        {
+          "title": "Step 6 • Grow it: extend a chunk",
+          "tag": "modify chunk extend",
+          "explanation": "An existing chunk can also be made bigger without a new file. It must first be marked <strong>extendable</strong>; then <code>modify chunk extend</code> grows it by the given number of KB (the file is enlarged). Both are SQL admin API calls in the <strong>sysadmin</strong> database. Without the first call you get <em>Chunk 2 is not marked as extendable</em>. Chunk 2 is the first chunk of datadbs1 (see <code>chknum</code> above).",
+          "commands": [
+            "dbaccess sysadmin - <<< \"EXECUTE FUNCTION task('modify chunk extendable', 2);\"",
+            "dbaccess sysadmin - <<< \"EXECUTE FUNCTION task('modify chunk extend', 2, 10000);\"",
+            "ls -l /opt/ibm/data/spaces/datadbs1"
+          ]
+        },
+        {
+          "title": "Step 7 • Check the result in MB",
+          "tag": "sysmaster",
+          "explanation": "Chunks: 25000 + 5000 (extended) pages, plus 10000 pages from the second chunk = 40000 pages × 2 KB. A sum per dbspace in MB, from the system catalog:",
+          "commands": [
+            "dbaccess sysmaster - <<< \"SELECT d.name, COUNT(*) AS chunks, ROUND(SUM(c.chksize) * d.pagesize / 1048576, 1) AS total_mb, ROUND(SUM(c.nfree) * d.pagesize / 1048576, 1) AS free_mb FROM sysdbspaces d, syschunks c WHERE d.dbsnum = c.dbsnum GROUP BY d.name, d.pagesize ORDER BY 1;\""
+          ]
+        },
+        {
+          "title": "Step 8 • Clean up",
+          "tag": "onspaces -d",
+          "explanation": "A dbspace can only be dropped when no table lives in it, so drop the database first. <code>onspaces -d &lt;dbspace&gt; -y</code> drops the dbspace and all its chunks (<code>-y</code> skips the confirmation); the files stay on disk and are removed with <code>rm</code>.",
+          "commands": [
+            "dbaccess sysmaster - <<< \"DROP DATABASE spacedemo;\"",
+            "onspaces -d datadbs1 -y",
+            "rm -f /opt/ibm/data/spaces/datadbs1 /opt/ibm/data/spaces/datadbs1_2",
+            "onstat -d | grep -E 'rootdbs|datadbs1|active'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n5",
+      "tabTitle": "5: dbaccess & Demo DB",
+      "title": "Lab 5: dbaccess and the demo database",
       "description": "<strong>dbaccess</strong> submits SQL in screen mode or command-line mode. <strong>dbaccessdemo</strong> creates the demonstration database.",
       "steps": [
         {
@@ -221,9 +305,9 @@
       ]
     },
     {
-      "id": "n5",
-      "tabTitle": "5: Logs & Checkpoints",
-      "title": "Lab 5: Logical log, physical log and checkpoints",
+      "id": "n6",
+      "tabTitle": "6: Logs & Checkpoints",
+      "title": "Lab 6: Logical log, physical log and checkpoints",
       "description": "Transactions are written to the <strong>logical logs</strong>; the <strong>physical log</strong> holds 'before images' of pages. A <strong>checkpoint</strong> flushes modified pages to disk, after which all data on disk is consistent.",
       "steps": [
         {
@@ -277,9 +361,9 @@
       ]
     },
     {
-      "id": "n6",
-      "tabTitle": "6: Backup with ontape",
-      "title": "Lab 6: Backup with ontape",
+      "id": "n7",
+      "tabTitle": "7: Backup with ontape",
+      "title": "Lab 7: Backup with ontape",
       "description": "<strong>ontape</strong> writes a physical backup of the dbspaces (TAPEDEV) and a logical backup of the transaction logs (LTAPEDEV) to a file, tape or STDIO. Restores of ontape and onbar backups are not interchangeable.",
       "steps": [
         {
@@ -315,9 +399,9 @@
       ]
     },
     {
-      "id": "n7",
-      "tabTitle": "7: onbar & PSM",
-      "title": "Lab 7: Backup with onbar and the Informix Primary Storage Manager (PSM)",
+      "id": "n8",
+      "tabTitle": "8: onbar & PSM",
+      "title": "Lab 8: Backup with onbar and the Informix Primary Storage Manager (PSM)",
       "description": "<strong>onbar</strong> backs up and restores through a storage manager over the XBSA interface. The <strong>Informix Primary Storage Manager (PSM)</strong> is the storage manager that ships with the server and is the default (<code>BAR_BSALIB_PATH</code> points to <code>libbsapsm.so</code>). Backups of ontape and onbar are not compatible with each other.",
       "steps": [
         {
