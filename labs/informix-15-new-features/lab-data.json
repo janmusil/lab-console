@@ -23,7 +23,7 @@
           "explanation": "A work database is created. The first table follows the instance default (LARGE). <code>SET ENVIRONMENT TABLE_SIZE 'SMALL'</code> changes the format for the following <code>CREATE TABLE</code> statements <em>of this session only</em>. There is no <code>SMALL</code> keyword in <code>CREATE TABLE</code> itself.",
           "commands": [
             "echo \"CREATE DATABASE lab15 WITH LOG;\" | dbaccess - -",
-            "printf \"CREATE TABLE tab_large (id INT, txt CHAR(20));\\nSET ENVIRONMENT TABLE_SIZE 'SMALL';\\nCREATE TABLE tab_small (id INT, txt CHAR(20));\\n\" | dbaccess lab15 -"
+            "echo \"CREATE TABLE tab_large (id INT, txt CHAR(20)); SET ENVIRONMENT TABLE_SIZE 'SMALL'; CREATE TABLE tab_small (id INT, txt CHAR(20));\" | dbaccess lab15 -"
           ]
         },
         {
@@ -184,7 +184,7 @@
           "tag": "SET EXPLAIN",
           "explanation": "The query plan is written to a file. With the index invisible the plan is a <strong>SEQUENTIAL SCAN</strong>.",
           "commands": [
-            "rm -f /tmp/plan.out; printf \"SET EXPLAIN FILE TO '/tmp/plan.out';\\nSET EXPLAIN ON;\\nSELECT * FROM cust WHERE lname = 'systables';\\n\" | dbaccess lab15 - > /dev/null",
+            "rm -f /tmp/plan.out; echo \"SET EXPLAIN FILE TO '/tmp/plan.out'; SET EXPLAIN ON; SELECT * FROM cust WHERE lname = 'systables';\" | dbaccess lab15 - > /dev/null",
             "grep -E 'SEQUENTIAL SCAN|INDEX PATH|Index Name' /tmp/plan.out"
           ]
         },
@@ -194,7 +194,7 @@
           "explanation": "<code>SET INDEXES &lt;name&gt; VISIBLE</code> switches the index on for the optimizer (a global change, not per session). The same query now uses an <strong>INDEX PATH</strong>.",
           "commands": [
             "echo \"SET INDEXES idx_lname VISIBLE;\" | dbaccess lab15 -",
-            "rm -f /tmp/plan.out; printf \"SET EXPLAIN FILE TO '/tmp/plan.out';\\nSET EXPLAIN ON;\\nSELECT * FROM cust WHERE lname = 'systables';\\n\" | dbaccess lab15 - > /dev/null",
+            "rm -f /tmp/plan.out; echo \"SET EXPLAIN FILE TO '/tmp/plan.out'; SET EXPLAIN ON; SELECT * FROM cust WHERE lname = 'systables';\" | dbaccess lab15 - > /dev/null",
             "grep -E 'SEQUENTIAL SCAN|INDEX PATH|Index Name' /tmp/plan.out"
           ]
         },
@@ -221,7 +221,7 @@
           "commands": [
             "echo \"TRUNCATE TABLE cust;\" | dbaccess lab15 -",
             "echo \"CREATE UNIQUE INDEX uidx_id ON cust (id) INVISIBLE;\" | dbaccess lab15 -",
-            "printf \"INSERT INTO cust VALUES (1,'a');\\nINSERT INTO cust VALUES (1,'b');\\n\" | dbaccess lab15 -",
+            "echo \"INSERT INTO cust VALUES (1,'a'); INSERT INTO cust VALUES (1,'b');\" | dbaccess lab15 -",
             "echo \"SET INDEXES uidx_id DISABLED;\" | dbaccess lab15 -",
             "echo \"INSERT INTO cust VALUES (1,'c');\" | dbaccess lab15 -",
             "echo \"SET INDEXES uidx_id ENABLED;\" | dbaccess lab15 -",
