@@ -1,0 +1,81 @@
+# =============================================================================
+# IBM Informix Lab Console
+#
+#   informix-db : the Informix database container (fully specified HERE)
+#   web-app     : static web console + reverse proxy to the ttyd terminal
+#
+# The two services are independent:
+#   * web-app has no depends_on and no build-time knowledge of the database.
+#     It only needs TERMINAL_HOST/TERMINAL_PORT (where ttyd runs) at run time.
+#   * lab material is not baked into the image: LABS_DIR on the host is mounted
+#     at /labs; every sub-folder is one selectable lab (lab-data.json + scripts.json).
+#
+# CONFIGURATION: settings come from the ".env" file next to this file (RECOMMENDED:
+# cp env.example .env, then edit). If .env does not exist, the defaults written below
+# apply; they are the same values as in env.example (keep the two in sync).
+#
+# Usage:
+#   podman-compose up -d                 # both
+#   podman-compose up -d web-app         # web console only (DB elsewhere / later)
+#   podman-compose up -d informix-db     # database only
+#   TERMINAL_HOST=db.example.com podman-compose up -d web-app
+# =============================================================================
+services:
+
+  informix-db:
+    # Stock IBM image - not modified, not built here.
+    image: ${DB_IMAGE:-icr.io/informix/informix-developer-database:latest}
+    platform: linux/amd64
+    container_name: ${DB_CONTAINER_NAME:-informix-db}
+    hostname: ${DB_HOSTNAME:-informix-db}
+    privileged: true                      # shared memory / raw devices
+    # The stock image has no web terminal. This mounted wrapper starts ttyd and
+    # then runs the image's original entrypoint (dinit -> informix_entry.sh).
+    entrypoint: ["/bin/bash", "/opt/ibm/ext/entrypoint-ext.sh"]
+    command: []
+    environment:
+      - LICENSE=accept
+      - SIZE=${DB_SIZE:-small}            # image option: small | medium | large
+      - KAIOOFF=1
+      - TTYD_PORT=7681
+    ports:
+      - "${DB_SQLI_PORT:-9088}:9088"      # Informix SQLI (onsoctcp)
+      - "${DB_DRDA_PORT:-9090}:9090"      # Informix DRDA
+      - "${TTYD_PORT:-7681}:7681"         # ttyd terminal (direct access)
+    volumes:
+      - informix-data:/opt/ibm/data       # persistent databases / dbspaces
+      - ./db/entrypoint-ext.sh:/opt/ibm/ext/entrypoint-ext.sh:ro,z
+    networks:
+      - ifmx-net
+    restart: unless-stopped
+
+  web-app:
+    image: ${WEB_IMAGE:-localhost/ifmx-lab-console:latest}
+    # No "platform:" here: builds and runs natively on amd64 and arm64.
+    # One image for both: ./build-multiarch.sh, then set WEB_IMAGE to it in .env.
+    build:
+      context: ./web-app
+      dockerfile: Dockerfile
+    container_name: ${WEB_CONTAINER_NAME:-ifmx-lab-console}
+    hostname: ${WEB_CONTAINER_NAME:-ifmx-lab-console}
+    environment:
+      # Where the database host's ttyd listens. Defaults to the informix-db
+      # service above, but can point at ANY host that runs ttyd.
+      - TERMINAL_HOST=${TERMINAL_HOST:-informix-db}
+      - TERMINAL_PORT=${TERMINAL_PORT:-7681}
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    volumes:
+      # Selectable lab material (one sub-folder per lab), edit without rebuild
+      - ${LABS_DIR:-./labs}:/labs:ro,z
+    networks:
+      - ifmx-net
+    restart: unless-stopped
+
+volumes:
+  informix-data:
+    name: ${DATA_VOLUME:-ifmx-lab-data}
+
+networks:
+  ifmx-net:
+    name: ${NETWORK_NAME:-ifmx-net}

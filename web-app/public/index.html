@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IBM Informix Level 3 Tech Lab & Web Console</title>
+    <style>
+        :root {
+            --bg-primary: #121314;
+            --bg-secondary: #18191b;
+            --bg-sidebar: #1a1b1e;
+            --bg-card: #222428;
+            --bg-card-hover: #2c2f35;
+            --accent-blue: #0f62fe;
+            --accent-blue-hover: #0353e9;
+            --accent-green: #24a148;
+            --accent-purple: #8a3ffc;
+            --accent-cyan: #1192e8;
+            --accent-amber: #f1c21b;
+            --accent-red: #da1e28;
+            --text-primary: #f4f4f4;
+            --text-secondary: #c6c6c6;
+            --text-muted: #8d8d8d;
+            --border: #35373c;
+            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --font-mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, Monaco, monospace;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--font-family);
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Header */
+        header {
+            background-color: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 8px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+            z-index: 10;
+        }
+
+        .header-brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-badge {
+            background: linear-gradient(135deg, #0f62fe, #0043ce);
+            color: #fff;
+            padding: 5px 10px;
+            font-weight: 700;
+            font-size: 12px;
+            border-radius: 4px;
+            letter-spacing: 0.5px;
+        }
+
+        .header-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .header-subtitle {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11.5px;
+            background-color: rgba(36, 161, 72, 0.15);
+            color: #42be65;
+            padding: 4px 10px;
+            border-radius: 12px;
+            border: 1px solid rgba(36, 161, 72, 0.3);
+            font-weight: 500;
+        }
+
+        .status-dot {
+            width: 7px;
+            height: 7px;
+            background-color: #24a148;
+            border-radius: 50%;
+            box-shadow: 0 0 6px #24a148;
+        }
+
+        .toggle-container {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background-color: var(--bg-card);
+            padding: 4px 8px;
+            border-radius: 4px;
+            border: 1px solid var(--border);
+            font-size: 11.5px;
+        }
+
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 30px;
+            height: 16px;
+        }
+
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+
+        .slider {
+            position: absolute; cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #525252;
+            transition: .2s; border-radius: 16px;
+        }
+
+        .slider:before {
+            position: absolute; content: "";
+            height: 12px; width: 12px;
+            left: 2px; bottom: 2px;
+            background-color: white; transition: .2s; border-radius: 50%;
+        }
+
+        input:checked + .slider { background-color: var(--accent-green); }
+        input:checked + .slider:before { transform: translateX(14px); }
+
+        .btn {
+            background-color: var(--accent-blue);
+            color: #fff;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 11.5px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .btn:hover { background-color: var(--accent-blue-hover); }
+
+        .btn:disabled, .btn[disabled] {
+            opacity: 0.35;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+
+        .btn-outline {
+            background-color: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+
+        .btn-outline:hover { background-color: var(--bg-card); border-color: var(--text-muted); }
+
+        .btn-danger {
+            background-color: rgba(218, 30, 40, 0.2);
+            border: 1px solid rgba(218, 30, 40, 0.4);
+            color: #ff8389;
+        }
+
+        .btn-danger:hover { background-color: var(--accent-red); color: #fff; }
+
+        /* Workspace */
+        .workspace {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 440px;
+            background-color: var(--bg-sidebar);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            flex-shrink: 0;
+        }
+
+        /* Tab Navigation for Labs */
+        .lab-nav {
+            display: flex;
+            background-color: #141517;
+            border-bottom: 1px solid var(--border);
+            overflow-x: auto;
+            flex-shrink: 0;
+        }
+
+        .lab-tab {
+            padding: 8px 12px;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--text-muted);
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            white-space: nowrap;
+            transition: all 0.15s;
+        }
+
+        .lab-tab:hover {
+            color: var(--text-primary);
+            background-color: rgba(255,255,255,0.03);
+        }
+
+        .lab-tab.active {
+            color: #78a9ff;
+            border-bottom-color: var(--accent-blue);
+            background-color: rgba(15, 98, 254, 0.1);
+        }
+
+        /* Lab Content Panels */
+        .lab-content {
+            padding: 12px;
+            display: none;
+        }
+
+        .lab-content.active {
+            display: block;
+        }
+
+        .lab-header {
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .lab-title {
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #fff;
+            margin-bottom: 4px;
+        }
+
+        .lab-desc {
+            font-size: 11px;
+            color: var(--text-secondary);
+            line-height: 1.4;
+        }
+
+        /* Lab Step Card */
+        .step-card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            margin-bottom: 10px;
+            padding: 10px 12px;
+        }
+
+        .step-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+
+        .step-num {
+            font-size: 11px;
+            font-weight: 700;
+            color: #78a9ff;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .step-tag {
+            font-size: 10px;
+            padding: 1px 6px;
+            border-radius: 3px;
+            background-color: rgba(36, 161, 72, 0.15);
+            color: #42be65;
+            font-family: var(--font-mono);
+        }
+
+        .step-expl {
+            font-size: 11.5px;
+            color: var(--text-secondary);
+            line-height: 1.45;
+            margin-bottom: 8px;
+        }
+
+        .step-expl strong {
+            color: #fff;
+        }
+
+        .cmd-chip {
+            background-color: #121314;
+            border: 1px solid #3c3e44;
+            border-radius: 4px;
+            padding: 6px 10px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+
+        .cmd-chip:last-child {
+            margin-bottom: 0;
+        }
+
+        .cmd-chip:hover {
+            border-color: var(--accent-blue);
+            background-color: #1a1c20;
+            transform: translateX(2px);
+        }
+
+        .cmd-chip:active {
+            transform: scale(0.99);
+        }
+
+        .cmd-text {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--accent-amber);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .cmd-action-tag {
+            font-size: 10px;
+            color: #78a9ff;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        /* Script hover badge inside command chip */
+        .script-hover-badge {
+            color: #78a9ff;
+            font-weight: 600;
+            text-decoration: underline dotted #0f62fe;
+            text-underline-offset: 3px;
+            padding: 1px 3px;
+            border-radius: 3px;
+            transition: all 0.15s ease;
+            display: inline-block;
+        }
+
+        .script-hover-badge:hover {
+            background-color: rgba(15, 98, 254, 0.25);
+            color: #a6c8ff;
+            text-decoration: underline solid #4589ff;
+        }
+
+        /* Floating Script Content Popup */
+        .script-popup {
+            position: fixed;
+            display: none;
+            z-index: 9999;
+            pointer-events: auto;
+            width: 520px;
+            max-width: calc(100vw - 40px);
+            max-height: calc(100vh - 60px);
+            background-color: #1a1c20;
+            border: 1px solid #3c3e44;
+            border-radius: 6px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75);
+            overflow: hidden;
+            opacity: 0;
+            transform: translateY(4px);
+            transition: opacity 0.15s ease, transform 0.15s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .script-popup.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .script-popup-header {
+            background-color: #22242a;
+            border-bottom: 1px solid #353840;
+            padding: 6px 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+            cursor: grab;
+            user-select: none;
+        }
+
+        .script-popup-header:active {
+            cursor: grabbing;
+        }
+
+        .script-popup-title {
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 700;
+            color: #78a9ff;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            pointer-events: none;
+        }
+
+        .script-popup-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .script-popup-badge {
+            font-size: 10px;
+            font-family: var(--font-mono);
+            padding: 1px 6px;
+            border-radius: 3px;
+            background-color: rgba(15, 98, 254, 0.2);
+            color: #78a9ff;
+            border: 1px solid rgba(15, 98, 254, 0.4);
+            pointer-events: none;
+        }
+
+        .script-popup-close {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            padding: 1px 5px;
+            border-radius: 3px;
+            line-height: 1;
+            transition: all 0.15s ease;
+        }
+
+        .script-popup-close:hover {
+            background-color: rgba(218, 30, 40, 0.25);
+            color: #ff8389;
+        }
+
+        .script-popup-body {
+            padding: 10px 12px;
+            margin: 0;
+            font-family: var(--font-mono);
+            font-size: 11.5px;
+            line-height: 1.45;
+            color: #e0e0e0;
+            background-color: #121314;
+            overflow-y: auto;
+            overflow-x: auto;
+            max-height: calc(100vh - 120px);
+            white-space: pre;
+            word-break: normal;
+            flex: 1;
+        }
+
+        /* Scrollbar styling for script popup */
+        .script-popup-body::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .script-popup-body::-webkit-scrollbar-track {
+            background: #181a1e;
+        }
+        .script-popup-body::-webkit-scrollbar-thumb {
+            background: #3c3f46;
+            border-radius: 4px;
+        }
+        .script-popup-body::-webkit-scrollbar-thumb:hover {
+            background: #525660;
+        }
+
+        /* Terminal Window */
+        .terminal-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background-color: #121314;
+            position: relative;
+        }
+
+        .terminal-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            overflow: hidden;
+            position: relative;
+            background-color: #121314;
+        }
+
+        .terminal-pane {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            position: relative;
+            background-color: #121314;
+        }
+
+        .terminal-split-divider {
+            height: 6px;
+            background-color: var(--border);
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            border-top: 1px solid #42454e;
+            border-bottom: 1px solid #1a1b1e;
+        }
+
+        .terminal-subbar {
+            background-color: #161718;
+            border-bottom: 1px solid var(--border);
+            padding: 4px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+        }
+
+        .terminal-info {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .term-header-badge {
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 3px;
+            font-family: var(--font-mono);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .term-header-badge.t1 {
+            background-color: rgba(15, 98, 254, 0.25);
+            color: #78a9ff;
+            border: 1px solid rgba(15, 98, 254, 0.4);
+        }
+
+        .term-header-badge.t2 {
+            background-color: rgba(138, 63, 252, 0.25);
+            color: #be95ff;
+            border: 1px solid rgba(138, 63, 252, 0.4);
+        }
+
+        .term-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .term-mini-btn {
+            padding: 2px 7px !important;
+            font-size: 11px !important;
+        }
+
+        .term-chip-badge {
+            font-size: 9.5px;
+            font-weight: 700;
+            font-family: var(--font-mono);
+            padding: 1px 5px;
+            border-radius: 3px;
+            margin-right: 6px;
+            display: inline-block;
+        }
+
+        .term-chip-badge.t1 {
+            background-color: rgba(15, 98, 254, 0.2);
+            color: #78a9ff;
+            border: 1px solid rgba(15, 98, 254, 0.4);
+        }
+
+        .term-chip-badge.t2 {
+            background-color: rgba(138, 63, 252, 0.2);
+            color: #be95ff;
+            border: 1px solid rgba(138, 63, 252, 0.4);
+        }
+
+        .terminal-iframe {
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            border: none;
+            background-color: #121314;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <header>
+        <div class="header-brand">
+            <div class="logo-badge">IBM INFORMIX LABS</div>
+            <div>
+                <div class="header-title" id="appHeaderTitle">Informix 14.10 & 15.0 Level 3 Tech Lab</div>
+                <div class="header-subtitle" id="appHeaderSubtitle">Interactive Migration, Storage, Indexes & Live Query Plan</div>
+            </div>
+        </div>
+
+        <div class="header-controls">
+            <div class="toggle-container" title="Select the lab material (sub-folder of the mounted /labs directory)">
+                <span>Lab set</span>
+                <select id="labSetSelect" onchange="selectLabSet(this.value)" style="background:#121314;color:#f4f4f4;border:1px solid #35373c;border-radius:4px;font-size:11.5px;padding:2px 4px;max-width:220px;"></select>
+            </div>
+
+            <span id="customDataIndicator" class="status-badge" style="display:none; background: rgba(15, 98, 254, 0.15); color: #78a9ff; border-color: rgba(15, 98, 254, 0.3);" title="Using custom lab configuration from Web Editor">
+                <span>📝 Custom Config</span>
+                <a href="javascript:void(0)" onclick="resetCustomData()" style="color:#ff8389; margin-left:4px; text-decoration:none;" title="Reset back to the lab-data.json from the mounted folder">✕</a>
+            </span>
+
+            <div class="toggle-container" title="When ON, clicking commands executes them immediately with Enter.">
+                <span>Instant Exec</span>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="autoExecToggle" checked>
+                    <span class="slider"></span>
+                </label>
+            </div>
+
+            <a id="editLabsLink" href="editor.html" class="btn btn-outline" style="border-color: #0f62fe; color: #78a9ff; font-weight: 600;" title="Open Web-based Lab Data Editor">
+                ✏️ Edit Labs
+            </a>
+
+            <button id="mainCtrlCBtn" class="btn btn-danger" onclick="sendCtrlC()" title="Send SIGINT (Ctrl+C)">
+                ⏹ Ctrl+C
+            </button>
+
+            <button id="mainCtrlDBtn" class="btn btn-outline" onclick="sendCtrlD()" title="Send EOF (Ctrl+D)">
+                🚪 Ctrl+D
+            </button>
+
+            <button id="mainClearBtn" class="btn btn-outline" onclick="sendClear()" title="Clear terminal screen">
+                🧹 Clear
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+        
+        <!-- Sidebar Navigation & Labs Container -->
+        <aside class="sidebar">
+            <nav class="lab-nav" id="labNavContainer"></nav>
+            <div id="labPanelsContainer"></div>
+        </aside>
+
+        <!-- Live Terminal Window -->
+        <main class="terminal-panel">
+            <div class="terminal-container" id="terminalContainer">
+                <!-- Terminal Pane 1 (Session 1) -->
+                <div class="terminal-pane" id="termPane1">
+                    <div class="terminal-subbar" id="term1Subbar" style="display: none;">
+                        <div class="terminal-info">
+                            <span class="term-header-badge t1">Terminal 1</span>
+                        </div>
+                        <div class="term-actions">
+                            <button class="btn btn-outline term-mini-btn" onclick="sendClear(1)" title="Clear Terminal 1">🧹 Clear</button>
+                            <button class="btn btn-danger term-mini-btn" onclick="sendCtrlC(1)" title="Send Ctrl+C to Terminal 1">⏹ Ctrl+C</button>
+                            <button class="btn btn-outline term-mini-btn" onclick="sendCtrlD(1)" title="Send Ctrl+D to Terminal 1">🚪 Ctrl+D</button>
+                            <button class="btn btn-outline term-mini-btn" onclick="reloadTerminalFrame(1)" title="Reconnect Terminal 1">🔄 Reconnect</button>
+                        </div>
+                    </div>
+                    <iframe id="termFrame1" class="terminal-iframe" src="/terminal/"></iframe>
+                </div>
+
+                <!-- Split Divider (Visible in split mode) -->
+                <div class="terminal-split-divider" id="termSplitDivider" style="display: none;"></div>
+
+                <!-- Terminal Pane 2 (Session 2 / Inspection) -->
+                <div class="terminal-pane" id="termPane2" style="display: none;">
+                    <div class="terminal-subbar">
+                        <div class="terminal-info">
+                            <span class="term-header-badge t2">Terminal 2</span>
+                        </div>
+                        <div class="term-actions">
+                            <button class="btn btn-outline term-mini-btn" onclick="sendClear(2)" title="Clear Terminal 2">🧹 Clear</button>
+                            <button class="btn btn-danger term-mini-btn" onclick="sendCtrlC(2)" title="Send Ctrl+C to Terminal 2">⏹ Ctrl+C</button>
+                            <button class="btn btn-outline term-mini-btn" onclick="sendCtrlD(2)" title="Send Ctrl+D to Terminal 2">🚪 Ctrl+D</button>
+                            <button class="btn btn-outline term-mini-btn" onclick="reloadTerminalFrame(2)" title="Reconnect Terminal 2">🔄 Reconnect</button>
+                        </div>
+                    </div>
+                    <iframe id="termFrame2" class="terminal-iframe"></iframe>
+                </div>
+            </div>
+        </main>
+
+    </div>
+
+    <!-- Script Content Preview Popup (Draggable & Scrollable) -->
+    <div id="scriptPopup" class="script-popup">
+        <div class="script-popup-header" id="scriptPopupHeader" title="Click and drag to move">
+            <span class="script-popup-title" id="scriptPopupTitle">⠿ 📄 script</span>
+            <div class="script-popup-controls">
+                <span class="script-popup-badge">Bash Script</span>
+                <button class="script-popup-close" id="scriptPopupClose" onclick="closeScriptPopup()" title="Close popup">✕</button>
+            </div>
+        </div>
+        <pre class="script-popup-body"><code id="scriptPopupCode"></code></pre>
+    </div>
+
+    <script>
+        let scriptsMap = {};
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function formatCommandText(cmd) {
+            if (!cmd) return '';
+            const tokens = cmd.split(/(\s+)/);
+            return tokens.map(tok => {
+                const cleanTok = tok.trim();
+                if (cleanTok && scriptsMap[cleanTok]) {
+                    return `<span class="script-hover-badge" data-script="${escapeHtml(cleanTok)}">${escapeHtml(tok)}</span>`;
+                }
+                return escapeHtml(tok);
+            }).join('');
+        }
+        function getTermFrame(targetIndex = 1) {
+            if (targetIndex === 2) {
+                return document.getElementById('termFrame2');
+            }
+            return document.getElementById('termFrame1');
+        }
+
+        function isSplitActive() {
+            const pane2 = document.getElementById('termPane2');
+            return pane2 && pane2.style.display !== 'none';
+        }
+
+        function runWhenTermReady(targetIndex, callback, maxAttempts = 30) {
+            let attempts = 0;
+            const interval = setInterval(() => {
+                attempts++;
+                const frame = getTermFrame(targetIndex);
+                if (frame && frame.contentWindow && frame.contentWindow.term) {
+                    clearInterval(interval);
+                    setTimeout(callback, 120);
+                    return;
+                }
+                if (attempts >= maxAttempts) {
+                    clearInterval(interval);
+                    callback();
+                }
+            }, 100);
+        }
+
+        // Core execution function to send keystrokes into the active xterm/ttyd terminal (targetTerminal: 1 or 2)
+        function sendToTerminal(cmdText, pressEnter = true, targetTerminal = 1) {
+            const frame = getTermFrame(targetTerminal);
+            if (!frame || !frame.contentWindow) return false;
+
+            const textToSend = pressEnter ? (cmdText + '\r') : cmdText;
+
+            try {
+                const cw = frame.contentWindow;
+                if (cw.term) {
+                    const term = cw.term;
+                    
+                    // Priority 1: Trigger xterm core data event (raw keystrokes stream without bracketed paste wrapping)
+                    if (term._core && term._core._onData && typeof term._core._onData.fire === 'function') {
+                        term._core._onData.fire(textToSend);
+                        term.focus();
+                        return true;
+                    }
+
+                    // Priority 2: input method
+                    if (typeof term.input === 'function') {
+                        term.input(textToSend);
+                        term.focus();
+                        return true;
+                    }
+
+                    // Priority 3: paste command + send enter key
+                    if (typeof term.paste === 'function') {
+                        term.paste(cmdText);
+                        if (pressEnter) {
+                            setTimeout(() => {
+                                if (term._core && term._core._onData) {
+                                    term._core._onData.fire('\r');
+                                } else if (term.input) {
+                                    term.input('\r');
+                                }
+                            }, 50);
+                        }
+                        term.focus();
+                        return true;
+                    }
+                }
+            } catch (err) {
+                console.warn("Terminal communication error:", err);
+            }
+
+            return false;
+        }
+
+        // Handle command clicks
+        function handleCommandClick(cmdText, targetTerminal = 1) {
+            const autoExec = document.getElementById('autoExecToggle').checked;
+            sendToTerminal(cmdText, autoExec, targetTerminal);
+
+            const frame = getTermFrame(targetTerminal);
+            if (frame && frame.contentWindow) {
+                frame.contentWindow.focus();
+            }
+        }
+
+        let activeLabData = null;
+
+        // Lab Tab Switching
+        function switchLab(labId, autoSetEnv = true) {
+            document.querySelectorAll('.lab-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.lab-content').forEach(c => c.classList.remove('active'));
+            
+            const targetContent = document.getElementById(labId);
+            if (targetContent) {
+                targetContent.classList.add('active');
+            }
+
+            const targetTab = document.querySelector(`.lab-tab[data-lab-id="${labId}"]`);
+            if (targetTab) {
+                targetTab.classList.add('active');
+            }
+
+            const lab = (activeLabData && Array.isArray(activeLabData.labs))
+                ? activeLabData.labs.find(l => l.id === labId)
+                : null;
+
+            const isSplit = Boolean(lab && lab.splitTerminal);
+            const subbar1 = document.getElementById('term1Subbar');
+            const pane2 = document.getElementById('termPane2');
+            const divider = document.getElementById('termSplitDivider');
+            const frame2 = document.getElementById('termFrame2');
+
+            const mainCtrlC = document.getElementById('mainCtrlCBtn');
+            const mainCtrlD = document.getElementById('mainCtrlDBtn');
+            const mainClear = document.getElementById('mainClearBtn');
+
+            if (isSplit) {
+                if (subbar1) subbar1.style.display = 'flex';
+                if (pane2) pane2.style.display = 'flex';
+                if (divider) divider.style.display = 'flex';
+                if (mainCtrlC) mainCtrlC.disabled = true;
+                if (mainCtrlD) mainCtrlD.disabled = true;
+                if (mainClear) mainClear.disabled = true;
+                if (frame2 && (!frame2.src || frame2.src === 'about:blank' || !frame2.src.includes('/terminal/'))) {
+                    frame2.src = '/terminal/';
+                }
+            } else {
+                if (subbar1) subbar1.style.display = 'none';
+                if (pane2) pane2.style.display = 'none';
+                if (divider) divider.style.display = 'none';
+                if (mainCtrlC) mainCtrlC.disabled = false;
+                if (mainCtrlD) mainCtrlD.disabled = false;
+                if (mainClear) mainClear.disabled = false;
+            }
+
+            // Automatically clear screen via terminal control signal and switch the active Informix environment
+            if (autoSetEnv && lab) {
+                if (lab.env) {
+                    runWhenTermReady(1, () => {
+                        sendClear(1);
+                        sendToTerminal(`clear && ${lab.env}`, true, 1);
+                        const frame1 = getTermFrame(1);
+                        if (frame1 && frame1.contentWindow) {
+                            frame1.contentWindow.focus();
+                        }
+                    });
+                } else {
+                    sendClear(1);
+                }
+
+                if (isSplit) {
+                    if (lab.env) {
+                        runWhenTermReady(2, () => {
+                            sendClear(2);
+                            sendToTerminal(`clear && ${lab.env}`, true, 2);
+                        });
+                    } else {
+                        sendClear(2);
+                    }
+                }
+            }
+        }
+
+        // Dynamic Lab Renderer from JSON Template
+        function renderLabs(labData) {
+            if (!labData || !Array.isArray(labData.labs)) return;
+            activeLabData = labData;
+
+            if (labData.title) {
+                document.getElementById('appHeaderTitle').textContent = labData.title;
+            }
+            if (labData.subtitle) {
+                document.getElementById('appHeaderSubtitle').textContent = labData.subtitle;
+            }
+
+            const navContainer = document.getElementById('labNavContainer');
+            const panelsContainer = document.getElementById('labPanelsContainer');
+            navContainer.innerHTML = '';
+            panelsContainer.innerHTML = '';
+
+            const defaultLabId = labData.defaultLabId || labData.labs[0].id;
+
+            labData.labs.forEach((lab, index) => {
+                const isActive = lab.id === defaultLabId;
+                const isSplitLab = Boolean(lab.splitTerminal);
+
+                // 1. Navigation Tab
+                const tab = document.createElement('div');
+                tab.className = `lab-tab ${isActive ? 'active' : ''}`;
+                tab.textContent = lab.tabTitle || lab.title;
+                tab.setAttribute('data-lab-id', lab.id);
+                tab.onclick = () => switchLab(lab.id, true);
+                navContainer.appendChild(tab);
+
+                // 2. Content Panel
+                const panel = document.createElement('div');
+                panel.id = lab.id;
+                panel.className = `lab-content ${isActive ? 'active' : ''}`;
+
+                let panelHtml = `
+                    <div class="lab-header">
+                        <div class="lab-title">${lab.title}</div>
+                        ${lab.description ? `<div class="lab-desc">${lab.description}</div>` : ''}
+                    </div>
+                `;
+
+                if (Array.isArray(lab.steps)) {
+                    lab.steps.forEach(step => {
+                        const targetTerm = step.targetTerminal || 1;
+                        const targetBadge = isSplitLab ? `<span class="term-chip-badge t${targetTerm}">T${targetTerm}</span>` : '';
+                        const actionText = isSplitLab ? `Run in T${targetTerm} ▶` : 'Run ▶';
+
+                        panelHtml += `
+                            <div class="step-card">
+                                <div class="step-top">
+                                    <span class="step-num">${step.title}</span>
+                                    ${step.tag ? `<span class="step-tag">${step.tag}</span>` : ''}
+                                </div>
+                                ${step.explanation ? `<div class="step-expl">${step.explanation}</div>` : ''}
+                                ${Array.isArray(step.commands) ? step.commands.map(cmd => `
+                                    <div class="cmd-chip" data-cmd="${cmd.replace(/"/g, '&quot;')}" data-terminal="${targetTerm}">
+                                        <span class="cmd-text">${targetBadge}${formatCommandText(cmd)}</span>
+                                        <span class="cmd-action-tag">${actionText}</span>
+                                    </div>
+                                `).join('') : ''}
+                            </div>
+                        `;
+                    });
+                }
+
+                panel.innerHTML = panelHtml;
+                panelsContainer.appendChild(panel);
+            });
+
+            // Attach click listeners to all newly rendered command chips
+            document.querySelectorAll('.cmd-chip[data-cmd]').forEach(item => {
+                item.addEventListener('click', function() {
+                    const cmd = this.getAttribute('data-cmd');
+                    const term = parseInt(this.getAttribute('data-terminal') || '1', 10);
+                    if (cmd) {
+                        handleCommandClick(cmd, term);
+                    }
+                });
+            });
+
+            // Attach hover listeners ONLY to script name badges
+            attachScriptHoverListeners();
+        }
+
+        let popupHideTimer = null;
+        let isDraggingPopup = false;
+        let dragOffset = { x: 0, y: 0 };
+        let isMouseInBadge = false;
+        let isMouseInPopup = false;
+
+        function closeScriptPopup() {
+            const popup = document.getElementById('scriptPopup');
+            popup.classList.remove('visible');
+            isDraggingPopup = false;
+            setTimeout(() => {
+                if (!popup.classList.contains('visible')) {
+                    popup.style.display = 'none';
+                }
+            }, 150);
+        }
+
+        function showScriptPopup(badgeEl, scriptName) {
+            if (!scriptName || !scriptsMap[scriptName]) return;
+            const popup = document.getElementById('scriptPopup');
+            const popupTitle = document.getElementById('scriptPopupTitle');
+            const popupCode = document.getElementById('scriptPopupCode');
+
+            if (popupHideTimer) {
+                clearTimeout(popupHideTimer);
+                popupHideTimer = null;
+            }
+
+            popupTitle.textContent = '⠿ 📄 ' + scriptName;
+            popupCode.textContent = scriptsMap[scriptName];
+            popup.style.display = 'flex';
+
+            const rect = badgeEl.getBoundingClientRect();
+            const popupWidth = 520;
+            let left = rect.right + 10;
+            if (left + popupWidth > window.innerWidth - 10) {
+                left = Math.max(10, rect.left - popupWidth - 10);
+            }
+
+            let top = Math.max(10, rect.top - 10);
+            if (top + 400 > window.innerHeight - 10) {
+                top = Math.max(10, window.innerHeight - 410);
+            }
+
+            popup.style.left = left + 'px';
+            popup.style.top = top + 'px';
+
+            requestAnimationFrame(() => {
+                popup.classList.add('visible');
+            });
+        }
+
+        function checkAndHidePopup() {
+            if (isDraggingPopup || isMouseInBadge || isMouseInPopup) return;
+            if (popupHideTimer) clearTimeout(popupHideTimer);
+            popupHideTimer = setTimeout(() => {
+                if (!isDraggingPopup && !isMouseInBadge && !isMouseInPopup) {
+                    closeScriptPopup();
+                }
+            }, 180);
+        }
+
+        // Initialize header dragging for the popup window
+        (function initDraggablePopup() {
+            const popup = document.getElementById('scriptPopup');
+            const header = document.getElementById('scriptPopupHeader');
+
+            header.addEventListener('mousedown', function(e) {
+                if (e.target && e.target.id === 'scriptPopupClose') return;
+                isDraggingPopup = true;
+
+                const rect = popup.getBoundingClientRect();
+                dragOffset.x = e.clientX - rect.left;
+                dragOffset.y = e.clientY - rect.top;
+
+                header.style.cursor = 'grabbing';
+                e.preventDefault();
+            });
+
+            window.addEventListener('mousemove', function(e) {
+                if (!isDraggingPopup) return;
+
+                let left = e.clientX - dragOffset.x;
+                let top = e.clientY - dragOffset.y;
+
+                // Clamp within window viewport
+                const maxLeft = Math.max(0, window.innerWidth - popup.offsetWidth - 10);
+                const maxTop = Math.max(0, window.innerHeight - popup.offsetHeight - 10);
+
+                left = Math.max(10, Math.min(left, maxLeft));
+                top = Math.max(10, Math.min(top, maxTop));
+
+                popup.style.left = left + 'px';
+                popup.style.top = top + 'px';
+            });
+
+            window.addEventListener('mouseup', function(e) {
+                if (isDraggingPopup) {
+                    isDraggingPopup = false;
+                    const header = document.getElementById('scriptPopupHeader');
+                    if (header) header.style.cursor = 'grab';
+
+                    // Check if mouse ended outside popup after drag
+                    const rect = popup.getBoundingClientRect();
+                    const inside = (
+                        e.clientX >= rect.left &&
+                        e.clientX <= rect.right &&
+                        e.clientY >= rect.top &&
+                        e.clientY <= rect.bottom
+                    );
+                    if (!inside) {
+                        isMouseInPopup = false;
+                        checkAndHidePopup();
+                    }
+                }
+            });
+        })();
+
+        function attachScriptHoverListeners() {
+            const popup = document.getElementById('scriptPopup');
+
+            // Mouse events on popup itself so user can move cursor inside, scroll, and drag
+            popup.addEventListener('mouseenter', function() {
+                isMouseInPopup = true;
+                if (popupHideTimer) {
+                    clearTimeout(popupHideTimer);
+                    popupHideTimer = null;
+                }
+            });
+
+            popup.addEventListener('mouseleave', function() {
+                isMouseInPopup = false;
+                checkAndHidePopup();
+            });
+
+            document.querySelectorAll('.script-hover-badge[data-script]').forEach(badge => {
+                badge.addEventListener('mouseenter', function(e) {
+                    isMouseInBadge = true;
+                    const scriptName = this.getAttribute('data-script');
+                    showScriptPopup(this, scriptName);
+                });
+
+                badge.addEventListener('mouseleave', function() {
+                    isMouseInBadge = false;
+                    checkAndHidePopup();
+                });
+            });
+        }
+
+        // ---- Lab sets: every sub-folder of the mounted /labs directory ----
+        let currentLabSet = null;
+
+        function customKey() { return 'custom_lab_data:' + currentLabSet; }
+
+        function resetCustomData() {
+            if (confirm("Reset to the lab-data.json from the mounted folder?")) {
+                localStorage.removeItem(customKey());
+                window.location.reload();
+            }
+        }
+
+        function selectLabSet(id) {
+            localStorage.setItem('selected_lab_set', id);
+            const url = new URL(window.location.href);
+            url.searchParams.set('lab', id);
+            window.location.href = url.toString();
+        }
+
+        function showMessage(html) {
+            document.getElementById('labPanelsContainer').innerHTML =
+                '<div class="lab-content active"><div class="step-card"><div class="step-expl">' + html + '</div></div></div>';
+        }
+
+        async function listLabSets() {
+            const res = await fetch('labs/?t=' + Date.now(), { cache: 'no-cache' });
+            if (!res.ok) throw new Error('labs/ not available');
+            const entries = await res.json();
+            return entries.filter(e => e.type === 'directory').map(e => e.name).sort();
+        }
+
+        async function fetchJson(url, fallback) {
+            try {
+                const res = await fetch(url + '?t=' + Date.now(), { cache: 'no-cache' });
+                if (!res.ok) throw new Error(res.status);
+                return await res.json();
+            } catch (e) {
+                if (fallback !== undefined) return fallback;
+                throw new Error('Failed to load ' + url);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', async function() {
+            try {
+                let sets = [];
+                try { sets = await listLabSets(); } catch (e) { /* handled below */ }
+
+                const select = document.getElementById('labSetSelect');
+                if (sets.length === 0) {
+                    select.innerHTML = '<option>(none)</option>';
+                    showMessage('No lab material found. Mount a folder into <code>/labs</code> that contains one sub-folder per lab, each with a <code>lab-data.json</code> (and optionally <code>scripts.json</code>).');
+                    return;
+                }
+
+                const wanted = new URLSearchParams(window.location.search).get('lab')
+                    || localStorage.getItem('selected_lab_set');
+                currentLabSet = sets.includes(wanted) ? wanted : sets[0];
+
+                select.innerHTML = sets.map(n =>
+                    '<option value="' + escapeHtml(n) + '"' + (n === currentLabSet ? ' selected' : '') + '>' + escapeHtml(n) + '</option>').join('');
+                document.getElementById('editLabsLink').href = 'editor.html?lab=' + encodeURIComponent(currentLabSet);
+
+                const base = 'labs/' + encodeURIComponent(currentLabSet) + '/';
+                scriptsMap = await fetchJson(base + 'scripts.json', {});
+
+                let data = null;
+                const custom = localStorage.getItem(customKey());
+                if (custom) {
+                    try {
+                        data = JSON.parse(custom);
+                        document.getElementById('customDataIndicator').style.display = 'inline-flex';
+                    } catch (e) {
+                        console.warn('Invalid localStorage ' + customKey(), e);
+                    }
+                }
+                if (!data) data = await fetchJson(base + 'lab-data.json');
+                renderLabs(data);
+            } catch (err) {
+                console.error('Error initializing console:', err);
+                showMessage('Error loading lab material: ' + escapeHtml(err.message));
+            }
+        });
+
+        // Send Ctrl+C
+        function sendCtrlC(target = null) {
+            const targets = target ? [target] : (isSplitActive() ? [1, 2] : [1]);
+            targets.forEach(t => {
+                const frame = getTermFrame(t);
+                if (frame && frame.contentWindow && frame.contentWindow.term) {
+                    const term = frame.contentWindow.term;
+                    if (term._core && term._core._onData) {
+                        term._core._onData.fire('\x03');
+                    } else if (term.input) {
+                        term.input('\x03');
+                    }
+                    term.focus();
+                }
+            });
+        }
+
+        // Send Ctrl+D (EOF)
+        function sendCtrlD(target = null) {
+            const targets = target ? [target] : (isSplitActive() ? [1, 2] : [1]);
+            targets.forEach(t => {
+                const frame = getTermFrame(t);
+                if (frame && frame.contentWindow && frame.contentWindow.term) {
+                    const term = frame.contentWindow.term;
+                    if (term._core && term._core._onData) {
+                        term._core._onData.fire('\x04');
+                    } else if (term.input) {
+                        term.input('\x04');
+                    }
+                    term.focus();
+                }
+            });
+        }
+
+        // Send Clear
+        function sendClear(target = null) {
+            const targets = target ? [target] : (isSplitActive() ? [1, 2] : [1]);
+            targets.forEach(t => {
+                const frame = getTermFrame(t);
+                if (frame && frame.contentWindow && frame.contentWindow.term) {
+                    const term = frame.contentWindow.term;
+                    if (typeof term.clear === 'function') {
+                        term.clear();
+                    }
+                    if (term._core && term._core._onData) {
+                        term._core._onData.fire('\x0c');
+                    } else if (term.input) {
+                        term.input('\x0c');
+                    }
+                    term.focus();
+                }
+            });
+        }
+
+        // Reload terminal iframe
+        function reloadTerminalFrame(target = 1) {
+            const frame = getTermFrame(target);
+            if (frame) {
+                frame.src = frame.src;
+            }
+        }
+    </script>
+</body>
+</html>

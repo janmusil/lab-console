@@ -1,0 +1,149 @@
+{
+  "title": "Informix Diagnostics Quickstart",
+  "subtitle": "Uses only the utilities shipped with the Informix developer container image",
+  "defaultLabId": "engine",
+  "labs": [
+    {
+      "id": "engine",
+      "tabTitle": "Engine Status",
+      "title": "Engine status & configuration",
+      "description": "Health checks of the running engine with onstat.",
+      "steps": [
+        {
+          "title": "Step 1 • Mode & version",
+          "tag": "onstat",
+          "explanation": "Show the engine mode and build version.",
+          "commands": [
+            "onstat -",
+            "onstat -version"
+          ]
+        },
+        {
+          "title": "Step 2 • Storage",
+          "tag": "Storage",
+          "explanation": "List dbspaces and chunks, then the engine message log.",
+          "commands": [
+            "onstat -d",
+            "onstat -m"
+          ]
+        },
+        {
+          "title": "Step 3 • Configuration",
+          "tag": "Config",
+          "explanation": "Inspect single configuration parameters with <strong>onstat -g cfg</strong>.",
+          "commands": [
+            "onstat -g cfg ROOTSIZE",
+            "onstat -g cfg DBSERVERNAME",
+            "onstat -g cfg LOGFILES"
+          ]
+        },
+        {
+          "title": "Step 4 • Sessions",
+          "tag": "Sessions",
+          "explanation": "Show connected sessions and the SQL they are running.",
+          "commands": [
+            "onstat -g ses",
+            "onstat -g sql"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sql",
+      "tabTitle": "SQL & Schema",
+      "title": "SQL with dbaccess and dbschema",
+      "description": "Create a database, a table and an index, then inspect them. Everything is a one-line command.",
+      "steps": [
+        {
+          "title": "Step 1 • Create database",
+          "tag": "DDL",
+          "explanation": "Create a logged database <strong>labdb</strong>.",
+          "commands": [
+            "echo 'CREATE DATABASE labdb WITH LOG;' | dbaccess -e - -"
+          ]
+        },
+        {
+          "title": "Step 2 • Table & data",
+          "tag": "DDL/DML",
+          "explanation": "Create a table and insert three rows.",
+          "commands": [
+            "echo 'CREATE TABLE customer (customer_num SERIAL, lname VARCHAR(15), city VARCHAR(15));' | dbaccess -e labdb -",
+            "echo \"INSERT INTO customer(lname,city) VALUES('Smith','Chicago'); INSERT INTO customer(lname,city) VALUES('Jones','Boston'); INSERT INTO customer(lname,city) VALUES('Brown','Miami');\" | dbaccess -e labdb -",
+            "echo 'SELECT * FROM customer;' | dbaccess -e labdb -"
+          ]
+        },
+        {
+          "title": "Step 3 • Index & query plan",
+          "tag": "Optimizer",
+          "explanation": "Create an index and look at the optimizer's plan with <strong>SET EXPLAIN</strong> (written to <code>sqexplain.out</code>).",
+          "commands": [
+            "echo 'CREATE INDEX idx_lname ON customer(lname);' | dbaccess -e labdb -",
+            "echo \"SET EXPLAIN ON; SELECT * FROM customer WHERE lname = 'Smith';\" | dbaccess -e labdb -",
+            "cat sqexplain.out"
+          ]
+        },
+        {
+          "title": "Step 4 • Schema & catalog",
+          "tag": "dbschema",
+          "explanation": "Extract the DDL with <strong>dbschema</strong> and query the system catalog.",
+          "commands": [
+            "dbschema -d labdb -t customer",
+            "echo \"SELECT tabname, nrows FROM systables WHERE tabid > 99;\" | dbaccess -e labdb -"
+          ]
+        },
+        {
+          "title": "Step 5 • Clean up",
+          "tag": "Cleanup",
+          "explanation": "Drop the demo database.",
+          "commands": [
+            "echo 'DROP DATABASE labdb;' | dbaccess -e sysmaster -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "admin",
+      "tabTitle": "Admin Utilities",
+      "title": "Space, integrity & logs",
+      "description": "Core administration utilities: oncheck, onstat and the sysmaster database.",
+      "steps": [
+        {
+          "title": "Step 1 • Integrity check",
+          "tag": "oncheck",
+          "explanation": "Check the reserved pages and the system catalog.",
+          "commands": [
+            "oncheck -cr",
+            "oncheck -cc sysmaster"
+          ]
+        },
+        {
+          "title": "Step 2 • Logical logs",
+          "tag": "Logs",
+          "explanation": "Show logical log usage and list the log files from <strong>sysmaster</strong>.",
+          "commands": [
+            "onstat -l",
+            "echo 'SELECT number, uniqid, size FROM syslogs;' | dbaccess -e sysmaster -"
+          ]
+        },
+        {
+          "title": "Step 3 • sysmaster",
+          "tag": "SQL",
+          "explanation": "Query the engine's own monitoring tables.",
+          "commands": [
+            "echo 'SELECT name, ROUND(chksize*2/1024) AS mb FROM syschunks, sysdbspaces WHERE syschunks.dbsnum = sysdbspaces.dbsnum;' | dbaccess -e sysmaster -",
+            "echo 'SELECT FIRST 5 sid, username, hostname FROM syssessions;' | dbaccess -e sysmaster -"
+          ]
+        },
+        {
+          "title": "Step 4 • Demo database",
+          "tag": "Sample data",
+          "explanation": "Create the <strong>stores_demo</strong> sample database shipped with the image.",
+          "commands": [
+            "echo n | dbaccessdemo -log -nots",
+            "echo 'SELECT COUNT(*) FROM customer;' | dbaccess -e stores_demo -"
+          ]
+        }
+      ]
+    }
+  ]
+}

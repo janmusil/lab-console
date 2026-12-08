@@ -1,0 +1,1494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Informix Lab Data Editor</title>
+    <style>
+        :root {
+            --bg-primary: #121314;
+            --bg-secondary: #18191b;
+            --bg-sidebar: #1a1b1e;
+            --bg-card: #222428;
+            --bg-card-hover: #2c2f35;
+            --bg-input: #151618;
+            --accent-blue: #0f62fe;
+            --accent-blue-hover: #0353e9;
+            --accent-green: #24a148;
+            --accent-green-hover: #198038;
+            --accent-purple: #8a3ffc;
+            --accent-cyan: #1192e8;
+            --accent-amber: #f1c21b;
+            --accent-red: #da1e28;
+            --accent-red-hover: #b81921;
+            --text-primary: #f4f4f4;
+            --text-secondary: #c6c6c6;
+            --text-muted: #8d8d8d;
+            --border: #35373c;
+            --border-focus: #0f62fe;
+            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --font-mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, Monaco, monospace;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--font-family);
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Header */
+        header {
+            background-color: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 8px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+            z-index: 10;
+        }
+
+        .header-brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-badge {
+            background: linear-gradient(135deg, #0f62fe, #0043ce);
+            color: #fff;
+            padding: 5px 10px;
+            font-weight: 700;
+            font-size: 12px;
+            border-radius: 4px;
+            letter-spacing: 0.5px;
+        }
+
+        .header-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .header-subtitle {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .view-mode-tabs {
+            display: flex;
+            background-color: var(--bg-input);
+            border-radius: 4px;
+            border: 1px solid var(--border);
+            padding: 2px;
+        }
+
+        .view-mode-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 4px 10px;
+            font-size: 11.5px;
+            font-weight: 600;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .view-mode-btn.active {
+            background-color: var(--accent-blue);
+            color: #fff;
+        }
+
+        .btn {
+            background-color: var(--accent-blue);
+            color: #fff;
+            border: none;
+            padding: 5px 12px;
+            border-radius: 4px;
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .btn:hover { background-color: var(--accent-blue-hover); }
+
+        .btn-outline {
+            background-color: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+
+        .btn-outline:hover { background-color: var(--bg-card); border-color: var(--text-muted); }
+
+        .btn-success {
+            background-color: var(--accent-green);
+        }
+        .btn-success:hover { background-color: var(--accent-green-hover); }
+
+        .btn-danger {
+            background-color: rgba(218, 30, 40, 0.2);
+            border: 1px solid rgba(218, 30, 40, 0.4);
+            color: #ff8389;
+        }
+
+        .btn-danger:hover { background-color: var(--accent-red); color: #fff; }
+
+        .btn-sm {
+            padding: 3px 8px;
+            font-size: 10.5px;
+        }
+
+        /* Workspace Layout */
+        .workspace {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Sidebar Tree */
+        .sidebar {
+            width: 320px;
+            background-color: var(--bg-sidebar);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+
+        .sidebar-header {
+            padding: 10px 14px;
+            background-color: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .sidebar-title {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .tree-scroll {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px 6px;
+        }
+
+        .tree-item-group {
+            margin-bottom: 6px;
+        }
+
+        .tree-lab-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 8px;
+            background-color: rgba(255,255,255,0.03);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .tree-lab-header:hover {
+            background-color: var(--bg-card);
+            border-color: var(--accent-blue);
+        }
+
+        .tree-lab-header.active {
+            background-color: rgba(15, 98, 254, 0.18);
+            border-color: var(--accent-blue);
+            color: #78a9ff;
+        }
+
+        .tree-lab-title {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+        }
+
+        .tree-actions {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            opacity: 0.7;
+        }
+
+        .tree-actions:hover { opacity: 1; }
+
+        .icon-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            padding: 2px 4px;
+            font-size: 11px;
+            border-radius: 2px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .icon-btn:hover {
+            background-color: var(--bg-card-hover);
+            color: var(--text-primary);
+        }
+
+        .tree-steps-list {
+            padding-left: 14px;
+            margin-top: 4px;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .tree-step-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 4px 8px;
+            background-color: var(--bg-card);
+            border: 1px solid transparent;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 11.5px;
+            color: var(--text-secondary);
+            transition: all 0.15s;
+        }
+
+        .tree-step-item:hover {
+            background-color: var(--bg-card-hover);
+            color: var(--text-primary);
+        }
+
+        .tree-step-item.active {
+            background-color: rgba(15, 98, 254, 0.22);
+            border-color: var(--accent-blue);
+            color: #fff;
+        }
+
+        .tree-step-title {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+        }
+
+        .tree-step-badge {
+            font-size: 9.5px;
+            padding: 1px 4px;
+            background: rgba(255,255,255,0.08);
+            border-radius: 2px;
+            margin-right: 4px;
+        }
+
+        /* Main Content View Panels */
+        .content-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background-color: var(--bg-primary);
+        }
+
+        /* Visual Form Editor */
+        .form-editor-view {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        .form-pane {
+            flex: 1;
+            overflow-y: auto;
+            padding: 18px 24px;
+        }
+
+        .preview-pane {
+            width: 420px;
+            background-color: var(--bg-sidebar);
+            border-left: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .preview-header {
+            padding: 10px 14px;
+            background-color: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-secondary);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .preview-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+        }
+
+        /* Form Components */
+        .form-section {
+            background-color: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .form-section-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #78a9ff;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .form-group {
+            margin-bottom: 12px;
+        }
+
+        .form-group:last-child {
+            margin-bottom: 0;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .form-label span.desc {
+            font-size: 10.5px;
+            color: var(--text-muted);
+            font-weight: normal;
+            margin-left: 4px;
+        }
+
+        .form-input, .form-textarea, .form-select {
+            width: 100%;
+            background-color: var(--bg-input);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            padding: 7px 10px;
+            border-radius: 4px;
+            font-size: 12.5px;
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.15s;
+        }
+
+        .form-input:focus, .form-textarea:focus, .form-select:focus {
+            border-color: var(--border-focus);
+            box-shadow: 0 0 0 1px var(--border-focus);
+        }
+
+        .form-textarea {
+            resize: vertical;
+            min-height: 70px;
+            line-height: 1.4;
+        }
+
+        .form-textarea.code {
+            font-family: var(--font-mono);
+            font-size: 12px;
+        }
+
+        .form-row {
+            display: flex;
+            gap: 12px;
+        }
+
+        .form-row .form-group {
+            flex: 1;
+        }
+
+        /* Commands List Editor */
+        .commands-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-top: 6px;
+        }
+
+        .command-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background-color: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 4px 8px;
+        }
+
+        .command-item input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            color: #a8f0b0;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            outline: none;
+        }
+
+        /* Raw JSON Editor View */
+        .raw-json-view {
+            display: none;
+            flex: 1;
+            flex-direction: column;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .raw-json-toolbar {
+            background-color: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 6px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .json-status {
+            font-size: 11px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .status-valid { color: #42be65; }
+        .status-invalid { color: #ff8389; }
+
+        .json-editor-container {
+            flex: 1;
+            position: relative;
+            background-color: var(--bg-input);
+        }
+
+        .json-textarea {
+            width: 100%;
+            height: 100%;
+            background-color: #121314;
+            color: #f1f1f1;
+            font-family: var(--font-mono);
+            font-size: 13px;
+            line-height: 1.5;
+            padding: 14px;
+            border: none;
+            outline: none;
+            resize: none;
+            tab-size: 2;
+            white-space: pre;
+        }
+
+        /* Toast notifications */
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background-color: #24a148;
+            color: #fff;
+            padding: 10px 18px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: all 0.25s ease;
+            pointer-events: none;
+            z-index: 1000;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .toast.error {
+            background-color: var(--accent-red);
+        }
+
+        /* HTML Tag Buttons Toolbar */
+        .html-helper-toolbar {
+            display: flex;
+            gap: 4px;
+            margin-bottom: 4px;
+        }
+
+        .helper-btn {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 2px 6px;
+            font-size: 10.5px;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+
+        .helper-btn:hover {
+            color: var(--text-primary);
+            border-color: var(--text-muted);
+        }
+
+        /* Step Preview Card Component */
+        .preview-card {
+            background-color: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            overflow: hidden;
+            margin-bottom: 12px;
+        }
+
+        .preview-card-header {
+            padding: 8px 12px;
+            background-color: rgba(255,255,255,0.03);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .preview-card-title {
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .preview-card-tag {
+            font-size: 10px;
+            font-weight: 600;
+            padding: 2px 6px;
+            background-color: rgba(15, 98, 254, 0.25);
+            color: #78a9ff;
+            border-radius: 3px;
+        }
+
+        .preview-card-body {
+            padding: 10px 12px;
+            font-size: 12px;
+            color: var(--text-secondary);
+            line-height: 1.45;
+        }
+
+        .preview-card-body strong { color: #fff; }
+        .preview-card-body code {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            background-color: rgba(255,255,255,0.08);
+            padding: 1px 4px;
+            border-radius: 3px;
+            color: #a8f0b0;
+        }
+
+        .preview-card-commands {
+            background-color: #101112;
+            border-top: 1px solid var(--border);
+            padding: 8px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .preview-cmd-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-family: var(--font-mono);
+            font-size: 11.5px;
+            color: #c6c6c6;
+        }
+
+        .preview-cmd-prompt { color: #24a148; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <header>
+        <div class="header-brand">
+            <span class="logo-badge">LAB EDITOR</span>
+            <div>
+                <div class="header-title">IBM Informix Lab Configuration Editor</div>
+                <div class="header-subtitle">Visual and JSON Editor for Lab Steps, Explanations & Commands</div>
+            </div>
+        </div>
+
+        <div class="header-controls">
+            <div class="view-mode-tabs">
+                <button class="view-mode-btn active" id="btnModeVisual" onclick="switchViewMode('visual')">🎨 Visual Form</button>
+                <button class="view-mode-btn" id="btnModeRaw" onclick="switchViewMode('raw')">{ } Raw JSON</button>
+            </div>
+
+            <button class="btn btn-outline" onclick="resetToDefaults()" title="Reset to default lab-data.json template">
+                🔄 Reset Default
+            </button>
+            <button class="btn btn-outline" onclick="copyJsonToClipboard()" title="Copy entire JSON configuration">
+                📋 Copy JSON
+            </button>
+            <button class="btn btn-outline" onclick="downloadJsonFile()" title="Download lab-data.json file">
+                📥 Download
+            </button>
+            <button class="btn btn-success" onclick="saveAndApply()" title="Save changes and apply directly to the Lab Console">
+                💾 Save & Apply
+            </button>
+            <a href="javascript:void(0)" onclick="location.href='index.html?lab='+encodeURIComponent(LAB_SET)" class="btn btn-outline" title="Return to interactive Lab Console">
+                🚀 Launch Console
+            </a>
+        </div>
+    </header>
+
+    <!-- Workspace -->
+    <div class="workspace">
+        
+        <!-- Sidebar Navigation Tree -->
+        <div class="sidebar" id="sidebarTree">
+            <div class="sidebar-header">
+                <span class="sidebar-title">Lab Outline</span>
+                <div style="display:flex; gap: 4px;">
+                    <button class="btn btn-sm btn-outline" onclick="showGlobalSettings()" title="Edit Global Config (Title, Subtitle)">
+                        ⚙️ Global
+                    </button>
+                    <button class="btn btn-sm" onclick="addNewLab()" title="Add New Lab Category">
+                        + Add Lab
+                    </button>
+                </div>
+            </div>
+
+            <div class="tree-scroll" id="treeList">
+                <!-- Dynamically populated tree items -->
+            </div>
+        </div>
+
+        <!-- Content Area -->
+        <div class="content-area">
+            
+            <!-- Visual Form Editor View -->
+            <div class="form-editor-view" id="visualEditorView">
+                <div class="form-pane" id="formPane">
+                    <!-- Form dynamically rendered based on selection -->
+                </div>
+
+                <div class="preview-pane">
+                    <div class="preview-header">
+                        <span>Live Preview</span>
+                        <span id="previewTag" style="font-size: 10px; color: var(--text-muted);">Console Card</span>
+                    </div>
+                    <div class="preview-body" id="previewBody">
+                        <!-- Live preview rendered dynamically -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Raw JSON Code Editor View -->
+            <div class="raw-json-view" id="rawJsonView">
+                <div class="raw-json-toolbar">
+                    <div class="json-status" id="jsonStatus">
+                        <span class="status-valid">● Valid JSON</span>
+                    </div>
+                    <div style="display: flex; gap: 6px;">
+                        <button class="btn btn-sm btn-outline" onclick="formatRawJson(2)">✨ Format (2 spaces)</button>
+                        <button class="btn btn-sm btn-outline" onclick="formatRawJson(4)">✨ Format (4 spaces)</button>
+                        <button class="btn btn-sm btn-outline" onclick="minifyRawJson()">📦 Compact</button>
+                    </div>
+                </div>
+                <div class="json-editor-container">
+                    <textarea class="json-textarea" id="rawJsonTextarea" spellcheck="false" oninput="onRawJsonInput()"></textarea>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- Notification Toast -->
+    <div class="toast" id="toastMessage">Changes saved successfully!</div>
+
+    <script>
+        // State
+        let labData = {
+            title: "Informix 14.10 & 15.0 Level 3 Tech Lab",
+            subtitle: "Interactive Migration, Storage, Indexes & Live Query Plan",
+            defaultLabId: "lab1",
+            labs: []
+        };
+
+        let selectedLabIndex = 0;
+        let selectedStepIndex = null; // null means editing the Lab itself or Global
+        let isGlobalSelected = false;
+        let currentViewMode = 'visual';
+        const LAB_SET = new URLSearchParams(window.location.search).get('lab') || localStorage.getItem('selected_lab_set') || '';
+        const CUSTOM_KEY = 'custom_lab_data:' + LAB_SET;
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            loadInitialData();
+        });
+
+        function loadInitialData() {
+            // Check if there is saved custom lab data in localStorage
+            const savedCustom = localStorage.getItem(CUSTOM_KEY);
+            if (savedCustom) {
+                try {
+                    labData = JSON.parse(savedCustom);
+                    renderAll();
+                    showToast("Loaded saved configuration from LocalStorage");
+                    return;
+                } catch(e) {
+                    console.warn("Invalid localStorage data, loading from server lab-data.json");
+                }
+            }
+
+            // Fetch default lab-data.json from server
+            fetch('labs/' + encodeURIComponent(LAB_SET) + '/lab-data.json?t=' + Date.now(), { cache: 'no-cache' })
+                .then(res => {
+                    if (!res.ok) throw new Error("Could not fetch lab-data.json");
+                    return res.json();
+                })
+                .then(data => {
+                    labData = data;
+                    renderAll();
+                })
+                .catch(err => {
+                    console.error("Error loading lab data:", err);
+                    showToast("Error loading lab-data.json", true);
+                });
+        }
+
+        function renderAll() {
+            renderSidebarTree();
+            renderActiveForm();
+            renderLivePreview();
+            syncToRawJsonTextarea();
+        }
+
+        // Switch View Modes (Visual vs Raw JSON)
+        function switchViewMode(mode) {
+            currentViewMode = mode;
+            const btnVisual = document.getElementById('btnModeVisual');
+            const btnRaw = document.getElementById('btnModeRaw');
+            const visualView = document.getElementById('visualEditorView');
+            const rawView = document.getElementById('rawJsonView');
+            const sidebar = document.getElementById('sidebarTree');
+
+            if (mode === 'visual') {
+                // If switching from raw mode, validate and parse JSON
+                try {
+                    const parsed = JSON.parse(document.getElementById('rawJsonTextarea').value);
+                    labData = parsed;
+                    btnVisual.classList.add('active');
+                    btnRaw.classList.remove('active');
+                    visualView.style.display = 'flex';
+                    rawView.style.display = 'none';
+                    sidebar.style.display = 'flex';
+                    renderAll();
+                } catch(err) {
+                    showToast("JSON Syntax Error: Please fix invalid JSON before switching to Visual Mode", true);
+                    return;
+                }
+            } else {
+                btnVisual.classList.remove('active');
+                btnRaw.classList.add('active');
+                visualView.style.display = 'none';
+                rawView.style.display = 'flex';
+                sidebar.style.display = 'none';
+                syncToRawJsonTextarea();
+            }
+        }
+
+        // Sidebar Tree Rendering
+        function renderSidebarTree() {
+            const tree = document.getElementById('treeList');
+            tree.innerHTML = '';
+
+            if (!labData.labs || labData.labs.length === 0) {
+                tree.innerHTML = '<div style="padding: 12px; color: var(--text-muted); font-size: 11px;">No labs configured. Click "+ Add Lab" to start.</div>';
+                return;
+            }
+
+            labData.labs.forEach((lab, lIdx) => {
+                const group = document.createElement('div');
+                group.className = 'tree-item-group';
+
+                const isLabActive = (selectedLabIndex === lIdx && selectedStepIndex === null && !isGlobalSelected);
+
+                const header = document.createElement('div');
+                header.className = `tree-lab-header ${isLabActive ? 'active' : ''}`;
+                header.onclick = (e) => {
+                    if (e.target.closest('.tree-actions')) return;
+                    selectLab(lIdx);
+                };
+
+                header.innerHTML = `
+                    <div class="tree-lab-title" title="${escapeHtml(lab.title || lab.tabTitle || 'Lab')}">
+                        <span>📁</span>
+                        <span>${escapeHtml(lab.tabTitle || ('Lab ' + (lIdx + 1)))}</span>
+                    </div>
+                    <div class="tree-actions">
+                        <button class="icon-btn" onclick="moveLab(${lIdx}, -1)" title="Move Lab Up" ${lIdx === 0 ? 'disabled style="opacity:0.3"' : ''}>▲</button>
+                        <button class="icon-btn" onclick="moveLab(${lIdx}, 1)" title="Move Lab Down" ${lIdx === labData.labs.length - 1 ? 'disabled style="opacity:0.3"' : ''}>▼</button>
+                        <button class="icon-btn" onclick="addNewStepToLab(${lIdx})" title="Add Step to Lab">+</button>
+                        <button class="icon-btn" onclick="deleteLab(${lIdx})" title="Delete Lab" style="color:#ff8389;">×</button>
+                    </div>
+                `;
+                group.appendChild(header);
+
+                // Steps list
+                if (lab.steps && lab.steps.length > 0) {
+                    const stepsList = document.createElement('div');
+                    stepsList.className = 'tree-steps-list';
+
+                    lab.steps.forEach((step, sIdx) => {
+                        const isStepActive = (selectedLabIndex === lIdx && selectedStepIndex === sIdx && !isGlobalSelected);
+                        const stepItem = document.createElement('div');
+                        stepItem.className = `tree-step-item ${isStepActive ? 'active' : ''}`;
+                        stepItem.onclick = (e) => {
+                            if (e.target.closest('.tree-actions')) return;
+                            selectStep(lIdx, sIdx);
+                        };
+
+                        stepItem.innerHTML = `
+                            <div class="tree-step-title" title="${escapeHtml(step.title || 'Step')}">
+                                <span class="tree-step-badge">${escapeHtml(step.tag || (sIdx + 1))}</span>
+                                <span>${escapeHtml(step.title || ('Step ' + (sIdx + 1)))}</span>
+                            </div>
+                            <div class="tree-actions">
+                                <button class="icon-btn" onclick="moveStep(${lIdx}, ${sIdx}, -1)" title="Move Step Up" ${sIdx === 0 ? 'disabled style="opacity:0.3"' : ''}>▲</button>
+                                <button class="icon-btn" onclick="moveStep(${lIdx}, ${sIdx}, 1)" title="Move Step Down" ${sIdx === lab.steps.length - 1 ? 'disabled style="opacity:0.3"' : ''}>▼</button>
+                                <button class="icon-btn" onclick="deleteStep(${lIdx}, ${sIdx})" title="Delete Step" style="color:#ff8389;">×</button>
+                            </div>
+                        `;
+                        stepsList.appendChild(stepItem);
+                    });
+
+                    group.appendChild(stepsList);
+                }
+
+                tree.appendChild(group);
+            });
+        }
+
+        // Selection Handlers
+        function selectLab(labIdx) {
+            isGlobalSelected = false;
+            selectedLabIndex = labIdx;
+            selectedStepIndex = null;
+            renderSidebarTree();
+            renderActiveForm();
+            renderLivePreview();
+        }
+
+        function selectStep(labIdx, stepIdx) {
+            isGlobalSelected = false;
+            selectedLabIndex = labIdx;
+            selectedStepIndex = stepIdx;
+            renderSidebarTree();
+            renderActiveForm();
+            renderLivePreview();
+        }
+
+        function showGlobalSettings() {
+            isGlobalSelected = true;
+            renderSidebarTree();
+            renderGlobalSettingsForm();
+            renderLivePreview();
+        }
+
+        // Active Form Rendering
+        function renderActiveForm() {
+            if (isGlobalSelected) {
+                renderGlobalSettingsForm();
+                return;
+            }
+
+            const pane = document.getElementById('formPane');
+            pane.innerHTML = '';
+
+            if (!labData.labs || labData.labs.length === 0) {
+                pane.innerHTML = '<div style="color:var(--text-muted);">No lab selected.</div>';
+                return;
+            }
+
+            const currentLab = labData.labs[selectedLabIndex];
+            if (!currentLab) return;
+
+            if (selectedStepIndex === null) {
+                // Editing Lab Category
+                pane.innerHTML = `
+                    <div class="form-section">
+                        <div class="form-section-title">
+                            <span>📁 Edit Lab Category (${selectedLabIndex + 1} of ${labData.labs.length})</span>
+                            <button class="btn btn-sm btn-outline" onclick="duplicateLab(${selectedLabIndex})">📑 Duplicate Lab</button>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group" style="flex: 1.2;">
+                                <label class="form-label">Tab Title <span class="desc">(Short name shown on top navigation tabs)</span></label>
+                                <input type="text" class="form-input" value="${escapeQuotes(currentLab.tabTitle || '')}" oninput="updateLabField('tabTitle', this.value)">
+                            </div>
+                            <div class="form-group" style="flex: 1;">
+                                <label class="form-label">Lab ID <span class="desc">(Unique identifier, e.g. lab1, lab_env)</span></label>
+                                <input type="text" class="form-input" value="${escapeQuotes(currentLab.id || '')}" oninput="updateLabField('id', this.value)">
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label">Full Lab Title <span class="desc">(Displayed as the main title header)</span></label>
+                            <input type="text" class="form-input" value="${escapeQuotes(currentLab.title || '')}" oninput="updateLabField('title', this.value)">
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label">Environment Command <span class="desc">(Optional default setup, e.g. source chenv_14)</span></label>
+                            <input type="text" class="form-input" value="${escapeQuotes(currentLab.env || '')}" placeholder="source chenv_14" oninput="updateLabField('env', this.value)">
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label">Description <span class="desc">(Overview of the lab objectives)</span></label>
+                            <textarea class="form-textarea" oninput="updateLabField('description', this.value)">${escapeHtml(currentLab.description || '')}</textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-section">
+                        <div class="form-section-title">
+                            <span>Steps in this Lab (${(currentLab.steps || []).length})</span>
+                            <button class="btn btn-sm" onclick="addNewStepToLab(${selectedLabIndex})">+ Add Step</button>
+                        </div>
+                        <div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 8px;">
+                            Click any step in the left sidebar or the button above to edit step explanations and command sequences.
+                        </div>
+                    </div>
+                `;
+            } else {
+                // Editing a Step
+                const currentStep = currentLab.steps[selectedStepIndex];
+                if (!currentStep) return;
+
+                const commandsListHtml = (currentStep.commands || []).map((cmd, cIdx) => `
+                    <div class="command-item">
+                        <span style="color:#24a148; font-family:var(--font-mono); font-size:11px;">$</span>
+                        <input type="text" value="${escapeQuotes(cmd)}" oninput="updateCommand(${cIdx}, this.value)" placeholder="Enter command or script...">
+                        <button class="icon-btn" onclick="moveCommand(${cIdx}, -1)" title="Move Command Up" ${cIdx === 0 ? 'disabled style="opacity:0.3"' : ''}>▲</button>
+                        <button class="icon-btn" onclick="moveCommand(${cIdx}, 1)" title="Move Command Down" ${cIdx === (currentStep.commands.length - 1) ? 'disabled style="opacity:0.3"' : ''}>▼</button>
+                        <button class="icon-btn" onclick="deleteCommand(${cIdx})" title="Delete Command" style="color:#ff8389;">×</button>
+                    </div>
+                `).join('');
+
+                pane.innerHTML = `
+                    <div class="form-section">
+                        <div class="form-section-title">
+                            <span>⚡ Edit Step ${selectedStepIndex + 1} • ${escapeHtml(currentLab.tabTitle || 'Lab')}</span>
+                            <div style="display:flex; gap: 4px;">
+                                <button class="btn btn-sm btn-outline" onclick="duplicateStep(${selectedLabIndex}, ${selectedStepIndex})">📑 Duplicate Step</button>
+                                <button class="btn btn-sm btn-danger" onclick="deleteStep(${selectedLabIndex}, ${selectedStepIndex})">Delete Step</button>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group" style="flex: 2;">
+                                <label class="form-label">Step Title</label>
+                                <input type="text" class="form-input" value="${escapeQuotes(currentStep.title || '')}" oninput="updateStepField('title', this.value)">
+                            </div>
+                            <div class="form-group" style="flex: 1;">
+                                <label class="form-label">Tag Badge <span class="desc">(e.g. Step 1, IV0, Reset 14)</span></label>
+                                <input type="text" class="form-input" value="${escapeQuotes(currentStep.tag || '')}" oninput="updateStepField('tag', this.value)">
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label">Explanation Text <span class="desc">(Supports HTML formatting: &lt;strong&gt;, &lt;code&gt;, &lt;em&gt;)</span></label>
+                            <div class="html-helper-toolbar">
+                                <button class="helper-btn" onclick="insertHtmlTag('strong')"><strong>B</strong> (strong)</button>
+                                <button class="helper-btn" onclick="insertHtmlTag('code')"><code>code</code></button>
+                                <button class="helper-btn" onclick="insertHtmlTag('em')"><em>I</em> (em)</button>
+                            </div>
+                            <textarea id="explanationTextarea" class="form-textarea" style="min-height: 90px;" oninput="updateStepField('explanation', this.value)">${escapeHtml(currentStep.explanation || '')}</textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-section">
+                        <div class="form-section-title">
+                            <span>Executable Commands (${(currentStep.commands || []).length})</span>
+                            <button class="btn btn-sm" onclick="addNewCommand()">+ Add Command</button>
+                        </div>
+                        <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">
+                            Each command will have a 1-click execution button and copy trigger in the Web Console.
+                        </div>
+                        <div class="commands-list">
+                            ${commandsListHtml || '<div style="color:var(--text-muted); font-size:11px;">No commands added yet.</div>'}
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // Global Settings Form
+        function renderGlobalSettingsForm() {
+            const pane = document.getElementById('formPane');
+            pane.innerHTML = `
+                <div class="form-section">
+                    <div class="form-section-title">
+                        <span>⚙️ Global Application Configuration</span>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Application Title</label>
+                        <input type="text" class="form-input" value="${escapeQuotes(labData.title || '')}" oninput="updateGlobalField('title', this.value)">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Application Subtitle</label>
+                        <input type="text" class="form-input" value="${escapeQuotes(labData.subtitle || '')}" oninput="updateGlobalField('subtitle', this.value)">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Default Active Lab ID</label>
+                        <select class="form-select" onchange="updateGlobalField('defaultLabId', this.value)">
+                            ${(labData.labs || []).map(l => `<option value="${escapeQuotes(l.id)}" ${labData.defaultLabId === l.id ? 'selected' : ''}>${escapeHtml(l.tabTitle || l.id)} (${escapeHtml(l.id)})</option>`).join('')}
+                        </select>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Live Preview Rendering
+        function renderLivePreview() {
+            const preview = document.getElementById('previewBody');
+            const previewTag = document.getElementById('previewTag');
+
+            if (isGlobalSelected) {
+                previewTag.textContent = "Global Preview";
+                preview.innerHTML = `
+                    <div style="padding: 10px; background: var(--bg-card); border-radius: 4px; border: 1px solid var(--border);">
+                        <div style="font-size: 14px; font-weight: 700; color: #fff;">${escapeHtml(labData.title || 'Lab Title')}</div>
+                        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">${escapeHtml(labData.subtitle || 'Subtitle')}</div>
+                        <div style="margin-top: 12px; font-size: 11px;">Default Lab: <span style="color:#78a9ff; font-family:var(--font-mono);">${escapeHtml(labData.defaultLabId || 'lab1')}</span></div>
+                        <div style="margin-top: 4px; font-size: 11px;">Total Labs: <strong>${(labData.labs || []).length}</strong></div>
+                    </div>
+                `;
+                return;
+            }
+
+            const currentLab = labData.labs[selectedLabIndex];
+            if (!currentLab) {
+                preview.innerHTML = '<div style="color:var(--text-muted); font-size:11px;">Nothing to preview</div>';
+                return;
+            }
+
+            if (selectedStepIndex === null) {
+                previewTag.textContent = "Lab Header Preview";
+                preview.innerHTML = `
+                    <div style="margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
+                        <div style="font-size: 13.5px; font-weight: 700; color: #fff;">${escapeHtml(currentLab.title || currentLab.tabTitle || 'Lab Title')}</div>
+                        <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 6px; line-height: 1.4;">${escapeHtml(currentLab.description || 'Lab description goes here...')}</div>
+                        ${currentLab.env ? `<div style="margin-top: 8px; font-size: 11px; font-family:var(--font-mono); color:#a8f0b0;">🔧 Env: ${escapeHtml(currentLab.env)}</div>` : ''}
+                    </div>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">Steps included (${(currentLab.steps || []).length}):</div>
+                    ${(currentLab.steps || []).map((s, idx) => `
+                        <div style="padding: 6px 8px; background: var(--bg-card); border-radius: 4px; margin-bottom: 4px; font-size: 11.5px; display:flex; justify-content:space-between;">
+                            <span>${idx + 1}. ${escapeHtml(s.title || 'Step')}</span>
+                            <span style="color:#78a9ff; font-size:10px;">${escapeHtml(s.tag || '')}</span>
+                        </div>
+                    `).join('')}
+                `;
+            } else {
+                const currentStep = currentLab.steps[selectedStepIndex];
+                if (!currentStep) return;
+
+                previewTag.textContent = "Step Card Preview";
+                preview.innerHTML = `
+                    <div class="preview-card">
+                        <div class="preview-card-header">
+                            <span class="preview-card-title">${escapeHtml(currentStep.title || 'Step Title')}</span>
+                            <span class="preview-card-tag">${escapeHtml(currentStep.tag || 'Step')}</span>
+                        </div>
+                        <div class="preview-card-body">
+                            ${currentStep.explanation || 'Step explanation...'}
+                        </div>
+                        <div class="preview-card-commands">
+                            ${(currentStep.commands && currentStep.commands.length > 0) ? currentStep.commands.map(cmd => `
+                                <div class="preview-cmd-line">
+                                    <span class="preview-cmd-prompt">$</span>
+                                    <span>${escapeHtml(cmd)}</span>
+                                </div>
+                            `).join('') : '<div style="color:var(--text-muted); font-size:10.5px;">No commands</div>'}
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // Data Update Mutators
+        function updateGlobalField(field, val) {
+            labData[field] = val;
+            renderLivePreview();
+            syncToRawJsonTextarea();
+        }
+
+        function updateLabField(field, val) {
+            if (!labData.labs[selectedLabIndex]) return;
+            labData.labs[selectedLabIndex][field] = val;
+            renderSidebarTree();
+            renderLivePreview();
+            syncToRawJsonTextarea();
+        }
+
+        function updateStepField(field, val) {
+            if (!labData.labs[selectedLabIndex] || !labData.labs[selectedLabIndex].steps[selectedStepIndex]) return;
+            labData.labs[selectedLabIndex].steps[selectedStepIndex][field] = val;
+            renderSidebarTree();
+            renderLivePreview();
+            syncToRawJsonTextarea();
+        }
+
+        function updateCommand(cIdx, val) {
+            const step = labData.labs[selectedLabIndex]?.steps[selectedStepIndex];
+            if (!step || !step.commands) return;
+            step.commands[cIdx] = val;
+            renderLivePreview();
+            syncToRawJsonTextarea();
+        }
+
+        function addNewCommand() {
+            const step = labData.labs[selectedLabIndex]?.steps[selectedStepIndex];
+            if (!step) return;
+            if (!step.commands) step.commands = [];
+            step.commands.push("");
+            renderActiveForm();
+            renderLivePreview();
+            syncToRawJsonTextarea();
+        }
+
+        function deleteCommand(cIdx) {
+            const step = labData.labs[selectedLabIndex]?.steps[selectedStepIndex];
+            if (!step || !step.commands) return;
+            step.commands.splice(cIdx, 1);
+            renderActiveForm();
+            renderLivePreview();
+            syncToRawJsonTextarea();
+        }
+
+        function moveCommand(cIdx, delta) {
+            const step = labData.labs[selectedLabIndex]?.steps[selectedStepIndex];
+            if (!step || !step.commands) return;
+            const target = cIdx + delta;
+            if (target < 0 || target >= step.commands.length) return;
+            const item = step.commands.splice(cIdx, 1)[0];
+            step.commands.splice(target, 0, item);
+            renderActiveForm();
+            renderLivePreview();
+            syncToRawJsonTextarea();
+        }
+
+        // Lab Management
+        function addNewLab() {
+            const newId = "lab" + ((labData.labs || []).length + 1);
+            const newLab = {
+                id: newId,
+                tabTitle: `Lab ${(labData.labs || []).length + 1}`,
+                title: `Lab ${(labData.labs || []).length + 1}: New Lab Category`,
+                description: "Description of the new lab category and exercises.",
+                steps: [
+                    {
+                        title: "Step 1 • Initial Setup",
+                        tag: "Setup",
+                        explanation: "Explain what this step accomplishes.",
+                        commands: ["onstat -"]
+                    }
+                ]
+            };
+            if (!labData.labs) labData.labs = [];
+            labData.labs.push(newLab);
+            selectedLabIndex = labData.labs.length - 1;
+            selectedStepIndex = null;
+            isGlobalSelected = false;
+            renderAll();
+            showToast("Added new Lab Category");
+        }
+
+        function duplicateLab(lIdx) {
+            const copy = JSON.parse(JSON.stringify(labData.labs[lIdx]));
+            copy.id = copy.id + "_copy";
+            copy.tabTitle = copy.tabTitle + " (Copy)";
+            labData.labs.splice(lIdx + 1, 0, copy);
+            selectedLabIndex = lIdx + 1;
+            selectedStepIndex = null;
+            renderAll();
+            showToast("Duplicated lab category");
+        }
+
+        function deleteLab(lIdx) {
+            if (!confirm(`Are you sure you want to delete "${labData.labs[lIdx]?.tabTitle || 'this lab'}"?`)) return;
+            labData.labs.splice(lIdx, 1);
+            if (selectedLabIndex >= labData.labs.length) {
+                selectedLabIndex = Math.max(0, labData.labs.length - 1);
+            }
+            selectedStepIndex = null;
+            renderAll();
+            showToast("Lab deleted");
+        }
+
+        function moveLab(lIdx, delta) {
+            const target = lIdx + delta;
+            if (target < 0 || target >= labData.labs.length) return;
+            const item = labData.labs.splice(lIdx, 1)[0];
+            labData.labs.splice(target, 0, item);
+            selectedLabIndex = target;
+            renderAll();
+        }
+
+        // Step Management
+        function addNewStepToLab(lIdx) {
+            const lab = labData.labs[lIdx];
+            if (!lab) return;
+            if (!lab.steps) lab.steps = [];
+            const stepNum = lab.steps.length + 1;
+            lab.steps.push({
+                title: `Step ${stepNum} • Title`,
+                tag: `Step ${stepNum}`,
+                explanation: "Detailed explanation of step actions and output expectations.",
+                commands: ["onstat -"]
+            });
+            selectedLabIndex = lIdx;
+            selectedStepIndex = lab.steps.length - 1;
+            isGlobalSelected = false;
+            renderAll();
+            showToast("Added new step");
+        }
+
+        function duplicateStep(lIdx, sIdx) {
+            const step = labData.labs[lIdx]?.steps[sIdx];
+            if (!step) return;
+            const copy = JSON.parse(JSON.stringify(step));
+            copy.title = copy.title + " (Copy)";
+            labData.labs[lIdx].steps.splice(sIdx + 1, 0, copy);
+            selectedStepIndex = sIdx + 1;
+            renderAll();
+            showToast("Duplicated step");
+        }
+
+        function deleteStep(lIdx, sIdx) {
+            if (!confirm("Are you sure you want to delete this step?")) return;
+            labData.labs[lIdx].steps.splice(sIdx, 1);
+            if (selectedStepIndex >= labData.labs[lIdx].steps.length) {
+                selectedStepIndex = Math.max(0, labData.labs[lIdx].steps.length - 1);
+                if (labData.labs[lIdx].steps.length === 0) selectedStepIndex = null;
+            }
+            renderAll();
+            showToast("Step deleted");
+        }
+
+        function moveStep(lIdx, sIdx, delta) {
+            const steps = labData.labs[lIdx]?.steps;
+            if (!steps) return;
+            const target = sIdx + delta;
+            if (target < 0 || target >= steps.length) return;
+            const item = steps.splice(sIdx, 1)[0];
+            steps.splice(target, 0, item);
+            selectedStepIndex = target;
+            renderAll();
+        }
+
+        // HTML Helper Tag Inserter
+        function insertHtmlTag(tag) {
+            const textarea = document.getElementById('explanationTextarea');
+            if (!textarea) return;
+
+            const start = textarea.selectionStart;
+            const end = textarea.selectionEnd;
+            const text = textarea.value;
+            const selectedText = text.substring(start, end) || "text";
+            const replacement = `<${tag}>${selectedText}</${tag}>`;
+
+            textarea.value = text.substring(0, start) + replacement + text.substring(end);
+            textarea.focus();
+            textarea.setSelectionRange(start + tag.length + 2, start + tag.length + 2 + selectedText.length);
+
+            updateStepField('explanation', textarea.value);
+        }
+
+        // Raw JSON Synchronization
+        function syncToRawJsonTextarea() {
+            const textarea = document.getElementById('rawJsonTextarea');
+            if (textarea && currentViewMode === 'visual') {
+                textarea.value = JSON.stringify(labData, null, 2);
+                updateJsonStatus(true);
+            }
+        }
+
+        function onRawJsonInput() {
+            const textarea = document.getElementById('rawJsonTextarea');
+            try {
+                const parsed = JSON.parse(textarea.value);
+                labData = parsed;
+                updateJsonStatus(true);
+            } catch(e) {
+                updateJsonStatus(false, e.message);
+            }
+        }
+
+        function updateJsonStatus(isValid, errMsg = "") {
+            const status = document.getElementById('jsonStatus');
+            if (isValid) {
+                status.innerHTML = '<span class="status-valid">● Valid JSON</span>';
+            } else {
+                status.innerHTML = `<span class="status-invalid">● Syntax Error: ${escapeHtml(errMsg)}</span>`;
+            }
+        }
+
+        function formatRawJson(spaces = 2) {
+            const textarea = document.getElementById('rawJsonTextarea');
+            try {
+                const parsed = JSON.parse(textarea.value);
+                textarea.value = JSON.stringify(parsed, null, spaces);
+                labData = parsed;
+                updateJsonStatus(true);
+                showToast(`Formatted with ${spaces} spaces`);
+            } catch(e) {
+                showToast("Cannot format invalid JSON", true);
+            }
+        }
+
+        function minifyRawJson() {
+            const textarea = document.getElementById('rawJsonTextarea');
+            try {
+                const parsed = JSON.parse(textarea.value);
+                textarea.value = JSON.stringify(parsed);
+                labData = parsed;
+                updateJsonStatus(true);
+                showToast("Minified JSON");
+            } catch(e) {
+                showToast("Cannot minify invalid JSON", true);
+            }
+        }
+
+        // Save & Export Actions
+        function saveAndApply() {
+            if (currentViewMode === 'raw') {
+                try {
+                    labData = JSON.parse(document.getElementById('rawJsonTextarea').value);
+                } catch(e) {
+                    showToast("Cannot save: Invalid JSON syntax", true);
+                    return;
+                }
+            }
+
+            try {
+                localStorage.setItem(CUSTOM_KEY, JSON.stringify(labData));
+                showToast("💾 Saved to LocalStorage and applied to Lab Console!");
+            } catch(e) {
+                showToast("Error saving to LocalStorage: " + e.message, true);
+            }
+        }
+
+        function resetToDefaults() {
+            if (!confirm("Are you sure you want to reset all lab data back to the default lab-data.json? Custom unsaved changes will be lost.")) return;
+            localStorage.removeItem(CUSTOM_KEY);
+            loadInitialData();
+            showToast("Reset to default lab-data.json");
+        }
+
+        function copyJsonToClipboard() {
+            let jsonString = "";
+            if (currentViewMode === 'raw') {
+                jsonString = document.getElementById('rawJsonTextarea').value;
+            } else {
+                jsonString = JSON.stringify(labData, null, 2);
+            }
+
+            navigator.clipboard.writeText(jsonString)
+                .then(() => showToast("📋 JSON copied to clipboard!"))
+                .catch(err => showToast("Failed to copy: " + err, true));
+        }
+
+        function downloadJsonFile() {
+            let jsonString = "";
+            if (currentViewMode === 'raw') {
+                jsonString = document.getElementById('rawJsonTextarea').value;
+            } else {
+                jsonString = JSON.stringify(labData, null, 2);
+            }
+
+            const blob = new Blob([jsonString], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = "lab-data.json";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast("📥 Downloaded lab-data.json");
+        }
+
+        // Toast Helper
+        let toastTimeout = null;
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('toastMessage');
+            toast.textContent = msg;
+            toast.className = `toast show ${isError ? 'error' : ''}`;
+
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.className = 'toast';
+            }, 3000);
+        }
+
+        // Escape Utilities
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function escapeQuotes(str) {
+            if (!str) return '';
+            return String(str).replace(/"/g, '&quot;');
+        }
+    </script>
+</body>
+</html>

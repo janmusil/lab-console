@@ -1,0 +1,77 @@
+# Rendered at container start by the nginx image entrypoint (envsubst) into
+# /etc/nginx/conf.d/default.conf.
+#
+#   TERMINAL_HOST / TERMINAL_PORT   ttyd endpoint of the (external) database host
+#   NGINX_LOCAL_RESOLVERS           filled in by the entrypoint from /etc/resolv.conf
+#
+# The web app has no start-up dependency on the database container: the terminal
+# upstream is resolved per request, so the DB host can be started, stopped or
+# replaced at any time.
+
+server {
+    listen 8080;
+    server_name localhost;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+
+    # ------------------------------------------------------------------
+    # Selectable lab material: every sub-folder of the mounted /labs
+    # directory is one lab:  /labs/<lab-id>/lab-data.json (+ scripts.json)
+    # GET /labs/            -> JSON directory listing (used by the lab selector)
+    # GET /labs/<id>/<file> -> the lab files
+    # ------------------------------------------------------------------
+    location ^~ /labs/ {
+        alias /labs/;
+        autoindex on;
+        autoindex_format json;
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        add_header Pragma "no-cache";
+        add_header Expires "0";
+    }
+
+    location ~* \.html$ {
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        add_header Pragma "no-cache";
+        add_header Expires "0";
+        try_files $uri =404;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Terminal WebSocket & HTTP reverse proxy (resolved per request)
+    location = /terminal {
+        return 301 /terminal/;
+    }
+
+    location /terminal/ {
+        set $terminal_upstream http://${TERMINAL_HOST}:${TERMINAL_PORT};
+        rewrite ^/terminal/(.*)$ /$1 break;
+        proxy_pass $terminal_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+        proxy_connect_timeout 5s;
+        error_page 502 503 504 = @terminal_down;
+    }
+
+    location @terminal_down {
+        default_type text/plain;
+        return 503 "Terminal host ${TERMINAL_HOST}:${TERMINAL_PORT} is not reachable. Start the database container and press Reconnect.\n";
+    }
+
+    # Health of the web app only; the database is not probed
+    location /health {
+        default_type application/json;
+        return 200 '{"status":"UP","terminal":"${TERMINAL_HOST}:${TERMINAL_PORT}"}\n';
+    }
+}

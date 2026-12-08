@@ -1,0 +1,8 @@
+# Local configuration (create from env.example)
+.env
+
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
+*.swp
