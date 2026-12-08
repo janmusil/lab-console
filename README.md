@@ -8,9 +8,12 @@ ifmx-lab-console/
 ├── env.example               # optional overrides (copy to .env)
 ├── db/entrypoint-ext.sh      # mounted into the DB container: starts ttyd, then the stock entrypoint
 ├── labs/                     # mounted into the web app at /labs  (selectable lab material)
-│   └── diagnostics-quickstart/
-│       ├── lab-data.json     # labs, steps, commands (stock Informix utilities only)
-│       └── scripts.json      # script name -> source shown on hover (optional)
+│   ├── diagnostics-quickstart/   # 3 labs: diagnostics with onstat/onmode
+│   │   ├── lab-data.json     # labs, steps, commands (stock Informix utilities only)
+│   │   └── scripts.json      # script name -> source shown on hover (optional)
+│   └── informix-for-newbies/     # 7 labs: modes, architecture, config, dbaccess, logs,
+│       ├── lab-data.json     #   ontape backup, onbar + Primary Storage Manager
+│       └── scripts.json
 ├── labs-l3-optional/         # NOT mounted: L3 migration lab, needs the L3 helper scripts
 └── web-app/                  # nginx + static UI (no lab content, no DB knowledge baked in)
 ```
@@ -170,5 +173,10 @@ the browser (per lab set); *Download* gives you a `lab-data.json` to copy into t
 - Only one stack can own `container_name: informix-db`; stop the old stack first
   (`../purge.sh`) or set `DB_CONTAINER_NAME`.
 - The DB image is `linux/amd64` (emulated on Apple Silicon); first start takes about 30 s.
+- `informix-for-newbies`: the interactive `dbaccess` menu fails on the 15.0.1 image
+  (`unexpected EOF on input (rgetkey)`), so lab 4 uses `INFO ...` statements instead.
+  Not covered: crash/fast recovery, `ontape` restore, warm `onbar -r`.
+- If `dbaccessdemo` hangs at "Dropping existing stores_demo database", another session still
+  has the database open; close it and retry.
 - To use the L3 migration lab you would have to provide its helper scripts in the DB container;
   that is intentionally not part of this setup (`labs-l3-optional/` is kept for reference only).
