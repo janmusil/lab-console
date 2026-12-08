@@ -18,7 +18,6 @@ ifmx-lab-console/
 │   └── informix-15-new-features/ # 4 labs: small/large tables, external smart blobs, invisible
 │       ├── lab-data.json     #   indexes, live query plan (split terminal); all commands tested
 │       └── scripts.json      #   on the stock 15.0.1.0.3 developer image
-├── labs-l3-optional/         # NOT mounted: L3 migration lab, needs the L3 helper scripts
 └── web-app/                  # nginx + static UI (no lab content, no DB knowledge baked in)
 ```
 
@@ -195,5 +194,5 @@ the browser (per lab set); *Download* gives you a `lab-data.json` to copy into t
   (created in Lab 5); Lab 13 drops and re-imports it.
 - If `dbaccessdemo` hangs at "Dropping existing stores_demo database", another session still
   has the database open; close it and retry.
-- To use the L3 migration lab you would have to provide its helper scripts in the DB container;
-  that is intentionally not part of this setup (`labs-l3-optional/` is kept for reference only).
+- The original L3 migration lab (needs L3 helper scripts inside the DB container) is not part of
+  this project; `informix-15-new-features` covers its Informix 15 topics with stock utilities only.
