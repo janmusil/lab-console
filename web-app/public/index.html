@@ -181,6 +181,23 @@
 
         .btn-danger:hover { background-color: var(--accent-red); color: #fff; }
 
+        /* Larger header text (scoped to the header; lab panel and terminal bars unchanged) */
+        header .logo-badge { font-size: 14px; padding: 6px 12px; }
+        header .header-title { font-size: 17px; }
+        header .header-subtitle { font-size: 12.5px; }
+        header .toggle-container, header .status-badge, header .btn { font-size: 13.5px; }
+        header #labSetSelect { font-size: 13.5px !important; }
+        header .font-ctl { font-size: 12px; }
+        header .font-ctl button { font-size: 15px; width: 18px; height: 20px; }
+        header .font-value { min-width: 32px; }
+        header .logo-badge, header .toggle-container, header .status-badge, header .btn, header .font-ctl { white-space: nowrap; flex-shrink: 0; }
+        header { flex-wrap: wrap; row-gap: 6px; }
+        header .header-brand { min-width: 0; }
+        header .header-brand > div:last-child { min-width: 0; }
+        header .header-title { white-space: nowrap; }
+        header .header-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+        header .header-controls { flex-shrink: 0; margin-left: auto; }
+
         /* Workspace */
         .workspace {
             display: flex;
