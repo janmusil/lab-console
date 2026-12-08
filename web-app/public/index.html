@@ -195,6 +195,7 @@
         header .header-brand { min-width: 0; }
         header .header-brand > div:last-child { min-width: 0; }
         header .header-title { white-space: nowrap; }
+        #appHeaderText { cursor: help; }
         header .header-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
         header .header-controls { flex-shrink: 0; margin-left: auto; }
 
@@ -403,7 +404,7 @@
             position: fixed;
             display: none;
             z-index: 9999;
-            pointer-events: auto;
+            pointer-events: none;   /* invisible popup must not capture the mouse */
             width: 520px;
             max-width: calc(100vw - 40px);
             max-height: calc(100vh - 60px);
@@ -420,6 +421,7 @@
         }
 
         .script-popup.visible {
+            pointer-events: auto;
             opacity: 1;
             transform: translateY(0);
         }
@@ -658,7 +660,7 @@
     <header>
         <div class="header-brand">
             <div class="logo-badge">IBM INFORMIX LABS</div>
-            <div>
+            <div id="appHeaderText">
                 <div class="header-title" id="appHeaderTitle">Informix 14.10 & 15.0 Level 3 Tech Lab</div>
                 <div class="header-subtitle" id="appHeaderSubtitle">Interactive Migration, Storage, Indexes & Live Query Plan</div>
             </div>
@@ -971,6 +973,8 @@
             if (labData.subtitle) {
                 document.getElementById('appHeaderSubtitle').textContent = labData.subtitle;
             }
+            // Full description as a tooltip on the title block (the subtitle may be truncated)
+            document.getElementById('appHeaderText').title = labData.subtitle || '';
 
             const navContainer = document.getElementById('labNavContainer');
             const panelsContainer = document.getElementById('labPanelsContainer');
