@@ -174,6 +174,10 @@ The vertical divider between the lab text and the terminal can be **dragged** (l
 to the window width minus 300 px); **double-click** it to reset to 440 px. The width is stored in
 the browser and the terminal refits its rows and columns.
 
+Commands that do not fit in their cell show the **full command in a tooltip** on hover (after a
+short delay), formatted one pipeline stage per line with coloured command, options, strings and
+variables. Each command cell starts with a `$` prompt sign; clicking still runs it.
+
 `✏️ Edit Labs` opens the visual editor for the selected lab set. *Save & Apply* is stored in
 the browser (per lab set); *Download* gives you a `lab-data.json` to copy into the folder.
 

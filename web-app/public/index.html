@@ -399,6 +399,46 @@
             text-decoration: underline solid #4589ff;
         }
 
+        /* Prompt sign in front of every command chip */
+        .cmd-text::before { content: "$ "; color: #6f6f6f; }
+
+        /* Full-command tooltip (shown when a chip is truncated) */
+        .cmd-tip {
+            position: fixed;
+            display: none;
+            z-index: 9998;
+            pointer-events: none;
+            max-width: min(680px, calc(100vw - 40px));
+            background: #1a1c20;
+            border: 1px solid #0f62fe;
+            border-radius: 6px;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7);
+            padding: 8px 12px 6px;
+        }
+        .cmd-tip.visible { display: block; }
+        .cmd-tip-code {
+            margin: 0;
+            font-family: var(--font-mono);
+            font-size: calc(12px * var(--lab-scale, 1));
+            line-height: 1.55;
+            color: #e0e0e0;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+        .cmd-tip-hint {
+            margin-top: 6px;
+            padding-top: 4px;
+            border-top: 1px solid #2c2e33;
+            font-size: calc(10px * var(--lab-scale, 1));
+            color: var(--text-muted);
+        }
+        .c-cmd { color: #f1c21b; font-weight: 700; }
+        .c-opt { color: #82cfff; }
+        .c-str { color: #42be65; }
+        .c-var { color: #be95ff; }
+        .c-op  { color: #ff7eb6; font-weight: 700; }
+        .c-kw  { color: #ff7eb6; }
+
         /* Floating Script Content Popup */
         .script-popup {
             position: fixed;
@@ -1048,6 +1088,87 @@
 
             // Attach hover listeners ONLY to script name badges
             attachScriptHoverListeners();
+            attachCmdTooltips();
+        }
+
+
+        // ---- Full-command tooltip for truncated command chips ----
+        // Light-weight shell/SQL formatter: one pipeline stage / statement per line, coloured tokens.
+        function prettyCommand(cmd) {
+            const esc = escapeHtml;
+            const SQL = /^\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|DROP|GRANT|REVOKE|SET|LOAD|UNLOAD|BEGIN|EXECUTE|ALTER)\b/i;
+            const KW = ['for', 'do', 'done', 'if', 'then', 'else', 'fi', 'while'];
+            let out = '', word = '', atStart = true, depth = 0, i = 0;
+            const flush = () => {
+                if (!word) return;
+                let cls = '';
+                if (KW.includes(word)) cls = 'c-kw';
+                else if (atStart) { cls = 'c-cmd'; atStart = false; }
+                else if (/^\d?>|^</.test(word)) cls = 'c-op';
+                else if (/^-/.test(word)) cls = 'c-opt';
+                else if (/^\$/.test(word) || /^[A-Za-z_]+=/.test(word)) cls = 'c-var';
+                out += cls ? '<span class="' + cls + '">' + esc(word) + '</span>' : esc(word);
+                word = '';
+            };
+            const sep = (text, nl) => {
+                flush();
+                out = out.replace(/ $/, '') + (nl ? '\n  ' : ' ') + '<span class="c-op">' + esc(text) + '</span> ';
+                atStart = true;
+            };
+            while (i < cmd.length) {
+                const ch = cmd[i], two = cmd.substr(i, 2);
+                if (ch === '"' || ch === "'") {
+                    flush();
+                    let j = i + 1;
+                    while (j < cmd.length && !(cmd[j] === ch && cmd[j - 1] !== '\\')) j++;
+                    let str = cmd.slice(i, j + 1);
+                    if (SQL.test(str.slice(1))) str = str.replace(/;\s+/g, ';\n    ');
+                    out += '<span class="c-str">' + esc(str) + '</span>';
+                    atStart = false; i = j + 1; continue;
+                }
+                if (/\s/.test(ch)) { flush(); if (!/ $|\n$/.test(out)) out += ' '; i++; continue; }
+                if (ch === '(') { depth++; flush(); out += '('; atStart = true; i++; continue; }
+                if (ch === ')') { flush(); out += ')'; depth = Math.max(0, depth - 1); i++; continue; }
+                if (depth === 0 && (two === '&&' || two === '||')) { sep(two, true); i += 2; continue; }
+                if (depth === 0 && ch === '|' ) { sep('|', true); i++; continue; }
+                if (depth === 0 && ch === ';') { flush(); out = out.replace(/ $/, '') + ';\n'; atStart = true; i++; continue; }
+                word += ch; i++;
+            }
+            flush();
+            return out.trim();
+        }
+
+        function attachCmdTooltips() {
+            let tip = document.getElementById('cmdTip');
+            if (!tip) {
+                tip = document.createElement('div');
+                tip.id = 'cmdTip';
+                tip.className = 'cmd-tip';
+                tip.innerHTML = '<pre class="cmd-tip-code"></pre><div class="cmd-tip-hint">Click the line to run it in the terminal</div>';
+                document.body.appendChild(tip);
+            }
+            const code = tip.querySelector('.cmd-tip-code');
+            let timer = null;
+            const hide = () => { clearTimeout(timer); tip.classList.remove('visible'); };
+            const show = chip => {
+                const txt = chip.querySelector('.cmd-text');
+                if (!txt || txt.scrollWidth <= txt.clientWidth + 1) return;   // fully visible: no tooltip
+                code.innerHTML = prettyCommand(chip.getAttribute('data-cmd'));
+                tip.classList.add('visible');
+                const r = chip.getBoundingClientRect(), t = tip.getBoundingClientRect();
+                const left = Math.min(Math.max(8, r.left), window.innerWidth - t.width - 8);
+                let top = r.bottom + 6;
+                if (top + t.height > window.innerHeight - 8) top = Math.max(8, r.top - t.height - 6);
+                tip.style.left = left + 'px';
+                tip.style.top = top + 'px';
+            };
+            document.querySelectorAll('.cmd-chip[data-cmd]').forEach(chip => {
+                chip.addEventListener('mouseenter', () => { clearTimeout(timer); timer = setTimeout(() => show(chip), 250); });
+                chip.addEventListener('mouseleave', hide);
+                chip.addEventListener('click', hide);
+            });
+            const sb = document.querySelector('.sidebar');
+            if (!sb._tipScroll) { sb._tipScroll = true; sb.addEventListener('scroll', hide, { passive: true }); }
         }
 
         let popupHideTimer = null;
