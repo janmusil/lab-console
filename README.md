@@ -11,10 +11,13 @@ ifmx-lab-console/
 │   ├── diagnostics-quickstart/   # 3 labs: diagnostics with onstat/onmode
 │   │   ├── lab-data.json     # labs, steps, commands (stock Informix utilities only)
 │   │   └── scripts.json      # script name -> source shown on hover (optional)
-│   └── informix-for-newbies/     # 16 labs: modes, architecture, config, dbspaces, dbaccess, logs,
-│       ├── lab-data.json     #   ontape/onbar backup, sessions & locks, users, table maintenance,
-│       │                     #   data movement, performance, scheduler, troubleshooting
-│       └── scripts.json
+│   ├── informix-for-newbies/     # 16 labs: modes, architecture, config, dbspaces, dbaccess, logs,
+│   │   ├── lab-data.json     #   ontape/onbar backup, sessions & locks, users, table maintenance,
+│   │   │                     #   data movement, performance, scheduler, troubleshooting
+│   │   └── scripts.json
+│   └── informix-15-new-features/ # 4 labs: small/large tables, external smart blobs, invisible
+│       ├── lab-data.json     #   indexes, live query plan (split terminal); all commands tested
+│       └── scripts.json      #   on the stock 15.0.1.0.3 developer image
 ├── labs-l3-optional/         # NOT mounted: L3 migration lab, needs the L3 helper scripts
 └── web-app/                  # nginx + static UI (no lab content, no DB knowledge baked in)
 ```

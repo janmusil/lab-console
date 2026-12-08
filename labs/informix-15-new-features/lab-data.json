@@ -1,0 +1,299 @@
+{
+  "title": "Informix 15 New Features",
+  "subtitle": "Small and large tables, external smart blobs, invisible indexes and the plan of a running query",
+  "defaultLabId": "v1",
+  "labs": [
+    {
+      "id": "v1",
+      "tabTitle": "1: Small & Large tables",
+      "title": "Lab 1: SMALL and LARGE tables (TABLE_SIZE)",
+      "description": "Informix 15 adds a <strong>LARGE</strong> table format with a much higher storage limit. Tables from older versions (and tables created on request) stay <strong>SMALL</strong>. Check, create and compare both formats.",
+      "steps": [
+        {
+          "title": "Step 1 • The instance default",
+          "tag": "TABLE_SIZE",
+          "explanation": "The <strong>TABLE_SIZE</strong> parameter decides the format of newly created tables. A freshly initialised Informix 15 instance uses <strong>LARGE</strong>.",
+          "commands": [
+            "onstat -g cfg TABLE_SIZE"
+          ]
+        },
+        {
+          "title": "Step 2 • Create one table of each size",
+          "tag": "SET ENVIRONMENT",
+          "explanation": "A work database is created. The first table follows the instance default (LARGE). <code>SET ENVIRONMENT TABLE_SIZE 'SMALL'</code> changes the format for the following <code>CREATE TABLE</code> statements <em>of this session only</em>. There is no <code>SMALL</code> keyword in <code>CREATE TABLE</code> itself.",
+          "commands": [
+            "echo \"CREATE DATABASE lab15 WITH LOG;\" | dbaccess - -",
+            "printf \"CREATE TABLE tab_large (id INT, txt CHAR(20));\\nSET ENVIRONMENT TABLE_SIZE 'SMALL';\\nCREATE TABLE tab_small (id INT, txt CHAR(20));\\n\" | dbaccess lab15 -"
+          ]
+        },
+        {
+          "title": "Step 3 • See the format with oncheck",
+          "tag": "oncheck -pt",
+          "explanation": "The table header report shows the flags. Only the LARGE table has the line <strong>TBLspace uses large rowids</strong>.",
+          "commands": [
+            "oncheck -pt lab15:tab_large | grep -i -E 'TBLspace|rowids'",
+            "oncheck -pt lab15:tab_small | grep -i -E 'TBLspace|rowids'"
+          ]
+        },
+        {
+          "title": "Step 4 • See the format with SQL",
+          "tag": "sysmaster",
+          "explanation": "The same information is in the <strong>sysmaster</strong> database: bit <code>17179869184</code> (0x400000000) of the partition-header flags marks a LARGE table.",
+          "commands": [
+            "echo \"SELECT t.tabname, CASE WHEN BITAND(h.flags, 17179869184) > 0 THEN 'LARGE' ELSE 'SMALL' END AS table_size FROM systabnames t, sysptnhdr h WHERE t.partnum = h.partnum AND t.dbsname = 'lab15' AND t.tabname LIKE 'tab%' ORDER BY 1;\" | dbaccess sysmaster -"
+          ]
+        },
+        {
+          "title": "Step 5 • Change the instance default",
+          "tag": "onmode -wm",
+          "explanation": "<code>onmode -wm TABLE_SIZE=SMALL</code> makes SMALL the default for every new table of every session (memory only, lost at restart; <code>-wf</code> would also write ONCONFIG). A new table is created, then the default is set back to LARGE and another table is created.",
+          "commands": [
+            "onmode -wm TABLE_SIZE=SMALL",
+            "onstat -g cfg TABLE_SIZE | tail -2",
+            "echo \"CREATE TABLE tab_small2 (id INT, txt CHAR(20));\" | dbaccess lab15 -",
+            "onmode -wm TABLE_SIZE=LARGE",
+            "onstat -g cfg TABLE_SIZE | tail -2",
+            "echo \"CREATE TABLE tab_large2 (id INT, txt CHAR(20));\" | dbaccess lab15 -",
+            "echo \"SELECT t.tabname, CASE WHEN BITAND(h.flags, 17179869184) > 0 THEN 'LARGE' ELSE 'SMALL' END AS table_size FROM systabnames t, sysptnhdr h WHERE t.partnum = h.partnum AND t.dbsname = 'lab15' AND t.tabname LIKE 'tab%' ORDER BY 1;\" | dbaccess sysmaster -"
+          ]
+        },
+        {
+          "title": "Step 6 • Why it matters",
+          "tag": "drivers",
+          "explanation": "LARGE tables use a new internal row-id structure that clients must understand: applications need <strong>Informix 15 compatible drivers</strong> (recompile / relink, or a new JDBC driver). A SMALL table stays readable by old drivers. In-place migration keeps all existing tables SMALL, so after a migration you have a mix of both. (The old-driver demonstration needs a client installation and is not part of this lab.)",
+          "commands": [
+            "grep -E '^TABLE_SIZE' $INFORMIXDIR/etc/$ONCONFIG"
+          ]
+        },
+        {
+          "title": "Step 7 • Clean up",
+          "tag": "cleanup",
+          "explanation": "The work database is dropped. The instance default is LARGE again (see Step 5).",
+          "commands": [
+            "echo \"DROP DATABASE lab15;\" | dbaccess sysmaster -",
+            "onstat -g cfg TABLE_SIZE | tail -2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "v2",
+      "tabTitle": "2: External smart blobs",
+      "title": "Lab 2: External smart blobs",
+      "description": "An <strong>external smart blob space</strong> keeps the BLOB/CLOB data as ordinary files in a directory outside of the chunk, while the table still holds a normal smart-blob handle.",
+      "steps": [
+        {
+          "title": "Step 1 • Prepare work area and test files",
+          "tag": "shell",
+          "explanation": "A work database, a directory for the external files, and two small text files that will be loaded as blobs.",
+          "commands": [
+            "echo \"CREATE DATABASE lab15 WITH LOG;\" | dbaccess - -",
+            "mkdir -p /opt/ibm/data/extsb /tmp/blobs && echo \"first external blob\" > /tmp/blobs/blob_1.txt && echo \"second external blob\" > /tmp/blobs/blob_2.txt"
+          ]
+        },
+        {
+          "title": "Step 2 • Create the external sbspace",
+          "tag": "onspaces -c -S -Ed",
+          "explanation": "The sbspace still needs a (small) chunk for its metadata. <code>-Ed</code> is the directory for the external files, <code>-En</code> the number of sub-directories (<code>IFMXSB0..2</code>) over which the files are spread. The WARNING about a level 0 archive is expected.",
+          "commands": [
+            "touch /opt/ibm/data/spaces/ext_chunk && chmod 660 /opt/ibm/data/spaces/ext_chunk",
+            "onspaces -c -S sbext -p /opt/ibm/data/spaces/ext_chunk -o 0 -s 20000 -Ed /opt/ibm/data/extsb -En 3",
+            "onstat -d | grep sbext",
+            "ls /opt/ibm/data/extsb"
+          ]
+        },
+        {
+          "title": "Step 3 • Table with a BLOB column in the external space",
+          "tag": "PUT ... IN",
+          "explanation": "<code>PUT j IN (sbext)</code> stores the BLOB column in the external space. <code>FILETOBLOB(file, 'server')</code> reads a file on the <em>server</em> ('client' reads on the client side).",
+          "commands": [
+            "echo \"CREATE TABLE mytab (id SERIAL NOT NULL, j BLOB) PUT j IN (sbext);\" | dbaccess lab15 -",
+            "echo \"INSERT INTO mytab (j) VALUES (FILETOBLOB('/tmp/blobs/blob_1.txt','server'));\" | dbaccess lab15 -",
+            "echo \"INSERT INTO mytab (j) VALUES (FILETOBLOB('/tmp/blobs/blob_2.txt','server'));\" | dbaccess lab15 -"
+          ]
+        },
+        {
+          "title": "Step 4 • The blobs are plain files",
+          "tag": "find / cat",
+          "explanation": "Each blob is one file named after its smart-blob handle, spread over the <code>IFMXSB*</code> sub-directories. The content is readable directly.",
+          "commands": [
+            "find /opt/ibm/data/extsb -type f",
+            "cat $(find /opt/ibm/data/extsb -type f)"
+          ]
+        },
+        {
+          "title": "Step 5 • Read a blob back with SQL",
+          "tag": "LOTOFILE",
+          "explanation": "<code>LOTOFILE</code> exports the blob of each row to a file (the server appends a unique suffix to the name).",
+          "commands": [
+            "echo \"SELECT id, LOTOFILE(j, '/tmp/blobs/out_blob', 'server') AS exported FROM mytab;\" | dbaccess lab15 -",
+            "cat /tmp/blobs/out_blob.*"
+          ]
+        },
+        {
+          "title": "Step 6 • Delete a row",
+          "tag": "DELETE",
+          "explanation": "Deleting the row removes its file from the external directory (2 files before, 1 after).",
+          "commands": [
+            "echo \"DELETE FROM mytab WHERE id = 1;\" | dbaccess lab15 -",
+            "find /opt/ibm/data/extsb -type f | wc -l"
+          ]
+        },
+        {
+          "title": "Step 7 • Clean up",
+          "tag": "cleanup",
+          "explanation": "Drop the database and the sbspace, then remove the chunk file and the directories. The WARNING about a level 0 archive is expected.",
+          "commands": [
+            "echo \"DROP DATABASE lab15;\" | dbaccess sysmaster -",
+            "onspaces -d sbext -y",
+            "rm -rf /opt/ibm/data/extsb /opt/ibm/data/spaces/ext_chunk /tmp/blobs",
+            "onstat -d | grep -c sbext"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "v3",
+      "tabTitle": "3: Invisible indexes",
+      "title": "Lab 3: Invisible and disabled indexes",
+      "description": "An <strong>INVISIBLE</strong> index is kept up to date but ignored by the optimizer; a <strong>DISABLED</strong> index is not even maintained. Try one before dropping it, or take it out of use without losing it.",
+      "steps": [
+        {
+          "title": "Step 1 • Test table",
+          "tag": "setup",
+          "explanation": "A work database with a table that has a few dozen rows (copied from the catalog).",
+          "commands": [
+            "echo \"CREATE DATABASE lab15 WITH LOG;\" | dbaccess - -",
+            "echo \"CREATE TABLE cust (id INT, lname CHAR(40));\" | dbaccess lab15 -",
+            "echo \"INSERT INTO cust SELECT tabid, tabname FROM systables;\" | dbaccess lab15 -",
+            "echo \"SELECT COUNT(*) FROM cust;\" | dbaccess lab15 -"
+          ]
+        },
+        {
+          "title": "Step 2 • Create an invisible index",
+          "tag": "CREATE INDEX ... INVISIBLE",
+          "explanation": "The index exists, <code>dbschema</code> shows the <code>invisible</code> attribute, and <code>oncheck -pK</code> shows that it holds one entry per row (the count equals the row count above).",
+          "commands": [
+            "echo \"CREATE INDEX idx_lname ON cust (lname) INVISIBLE;\" | dbaccess lab15 -",
+            "dbschema -d lab15 -t cust | grep -A1 -i 'create index'",
+            "oncheck -pK lab15:cust#idx_lname | grep -c -E '^ +[0-9a-f]+ +[0-9a-f]+ *$'"
+          ]
+        },
+        {
+          "title": "Step 3 • The optimizer ignores it",
+          "tag": "SET EXPLAIN",
+          "explanation": "The query plan is written to a file. With the index invisible the plan is a <strong>SEQUENTIAL SCAN</strong>.",
+          "commands": [
+            "rm -f /tmp/plan.out; printf \"SET EXPLAIN FILE TO '/tmp/plan.out';\\nSET EXPLAIN ON;\\nSELECT * FROM cust WHERE lname = 'systables';\\n\" | dbaccess lab15 - > /dev/null",
+            "grep -E 'SEQUENTIAL SCAN|INDEX PATH|Index Name' /tmp/plan.out"
+          ]
+        },
+        {
+          "title": "Step 4 • Make it visible",
+          "tag": "SET INDEXES ... VISIBLE",
+          "explanation": "<code>SET INDEXES &lt;name&gt; VISIBLE</code> switches the index on for the optimizer (a global change, not per session). The same query now uses an <strong>INDEX PATH</strong>.",
+          "commands": [
+            "echo \"SET INDEXES idx_lname VISIBLE;\" | dbaccess lab15 -",
+            "rm -f /tmp/plan.out; printf \"SET EXPLAIN FILE TO '/tmp/plan.out';\\nSET EXPLAIN ON;\\nSELECT * FROM cust WHERE lname = 'systables';\\n\" | dbaccess lab15 - > /dev/null",
+            "grep -E 'SEQUENTIAL SCAN|INDEX PATH|Index Name' /tmp/plan.out"
+          ]
+        },
+        {
+          "title": "Step 5 • Invisible is maintained, disabled is not",
+          "tag": "DISABLED / ENABLED",
+          "explanation": "Make the index invisible again and add rows: the entry count grows. A <strong>DISABLED</strong> index is emptied (0 entries) and ignores new rows; <code>ENABLED</code> rebuilds it, so the entry count again equals the row count.",
+          "commands": [
+            "echo \"SET INDEXES idx_lname INVISIBLE;\" | dbaccess lab15 -",
+            "echo \"INSERT INTO cust SELECT tabid+1000, tabname FROM systables;\" | dbaccess lab15 -",
+            "oncheck -pK lab15:cust#idx_lname | grep -c -E '^ +[0-9a-f]+ +[0-9a-f]+ *$'",
+            "echo \"SET INDEXES idx_lname DISABLED;\" | dbaccess lab15 -",
+            "oncheck -pK lab15:cust#idx_lname | grep -c -E '^ +[0-9a-f]+ +[0-9a-f]+ *$'",
+            "echo \"INSERT INTO cust SELECT tabid+2000, tabname FROM systables;\" | dbaccess lab15 -",
+            "echo \"SET INDEXES idx_lname ENABLED;\" | dbaccess lab15 -",
+            "oncheck -pK lab15:cust#idx_lname | grep -c -E '^ +[0-9a-f]+ +[0-9a-f]+ *$'",
+            "echo \"SELECT COUNT(*) FROM cust;\" | dbaccess lab15 -"
+          ]
+        },
+        {
+          "title": "Step 6 • Unique indexes",
+          "tag": "UNIQUE",
+          "explanation": "An <strong>invisible unique index still enforces uniqueness</strong> (the second insert fails with error 239). A <strong>disabled</strong> unique index does not: duplicates get in, and enabling the index afterwards fails with error 371. (Errors are expected here.)",
+          "commands": [
+            "echo \"TRUNCATE TABLE cust;\" | dbaccess lab15 -",
+            "echo \"CREATE UNIQUE INDEX uidx_id ON cust (id) INVISIBLE;\" | dbaccess lab15 -",
+            "printf \"INSERT INTO cust VALUES (1,'a');\\nINSERT INTO cust VALUES (1,'b');\\n\" | dbaccess lab15 -",
+            "echo \"SET INDEXES uidx_id DISABLED;\" | dbaccess lab15 -",
+            "echo \"INSERT INTO cust VALUES (1,'c');\" | dbaccess lab15 -",
+            "echo \"SET INDEXES uidx_id ENABLED;\" | dbaccess lab15 -",
+            "finderr 371"
+          ]
+        },
+        {
+          "title": "Step 7 • Clean up",
+          "tag": "cleanup",
+          "explanation": "The work database and the plan file are removed.",
+          "commands": [
+            "echo \"DROP DATABASE lab15;\" | dbaccess sysmaster -",
+            "rm -f /tmp/plan.out"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "v4",
+      "tabTitle": "4: Live query plan",
+      "title": "Lab 4: Query plan of a running query (onstat -g qplan)",
+      "description": "See the execution plan of a query <em>while it is running</em>, from a second session. This lab uses <strong>two terminals</strong>: the query runs in Terminal 1 (top), the inspection in Terminal 2 (bottom).",
+      "splitTerminal": true,
+      "steps": [
+        {
+          "title": "Step 1 • Start a long query",
+          "tag": "Terminal 1",
+          "targetTerminal": 1,
+          "explanation": "A cartesian join of four catalog tables in <strong>stores_demo</strong> runs for several minutes. Start it in Terminal 1; it keeps the terminal busy. Then continue in Terminal 2.",
+          "commands": [
+            "echo \"SELECT COUNT(*) FROM systables a, syscolumns b, sysindexes c, syscolumns d;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 2 • Find the session",
+          "tag": "Terminal 2",
+          "targetTerminal": 2,
+          "explanation": "<code>onstat -g ses</code> lists the sessions. The client session of the running query is the one with a client process id (pid) other than 0 and no tty.",
+          "commands": [
+            "onstat -g ses | awk '$1 ~ /^[0-9]+$/ && $3 == \"-\" && $4 > 0'"
+          ]
+        },
+        {
+          "title": "Step 3 • Read the live plan",
+          "tag": "Terminal 2",
+          "targetTerminal": 2,
+          "explanation": "<code>onstat -g qplan &lt;session id&gt;</code> prints the SQL text, the estimated cost and rows, and the join order with the scan type of each table. The command substitution finds the session id for you. Without the id, <code>onstat -g qplan</code> prints the plans of all sessions.",
+          "commands": [
+            "onstat -g qplan $(onstat -g ses | awk '$1 ~ /^[0-9]+$/ && $3 == \"-\" && $4 > 0 {print $1; exit}')",
+            "onstat -g qplan"
+          ]
+        },
+        {
+          "title": "Step 4 • The statement of the session",
+          "tag": "Terminal 2",
+          "targetTerminal": 2,
+          "explanation": "<code>onstat -g ses &lt;id&gt;</code> shows the current SQL statement and the session properties.",
+          "commands": [
+            "onstat -g ses $(onstat -g ses | awk '$1 ~ /^[0-9]+$/ && $3 == \"-\" && $4 > 0 {print $1; exit}') | grep -i -A3 'Current SQL'"
+          ]
+        },
+        {
+          "title": "Step 5 • End the query",
+          "tag": "Terminal 2",
+          "targetTerminal": 2,
+          "explanation": "<code>onmode -z &lt;sid&gt;</code> terminates the session. Terminal 1 reports <em>Network connection is broken</em> and returns to the prompt; the second command shows that no client query is left.",
+          "commands": [
+            "onmode -z $(onstat -g ses | awk '$1 ~ /^[0-9]+$/ && $3 == \"-\" && $4 > 0 {print $1; exit}')",
+            "onstat -g ses | awk '$1 ~ /^[0-9]+$/ && $3 == \"-\" && $4 > 0'"
+          ]
+        }
+      ]
+    }
+  ]
+}
