@@ -1,6 +1,6 @@
 {
   "title": "Informix for Newbies",
-  "subtitle": "Operational modes, architecture, configuration, dbaccess, logs and backup (installation skipped)",
+  "subtitle": "Operational modes, architecture, configuration, dbaccess, logs, backup and everyday administration (installation skipped)",
   "defaultLabId": "n1",
   "labs": [
     {
@@ -185,7 +185,7 @@
         {
           "title": "Step 3 • Create a dbspace",
           "tag": "onspaces -c -d",
-          "explanation": "<code>onspaces -c -d &lt;name&gt; -p &lt;path&gt; -o &lt;offset&gt; -s &lt;size KB&gt;</code> creates the dbspace and its first chunk. 50000 KB = 25000 pages of 2 KB. The warning about a level 0 archive is expected: take a new backup after changing the storage layout (Labs 7 and 8).",
+          "explanation": "<code>onspaces -c -d &lt;name&gt; -p &lt;path&gt; -o &lt;offset&gt; -s &lt;size KB&gt;</code> creates the dbspace and its first chunk. 50000 KB = 25000 pages of 2 KB. The warning about a level 0 archive is expected: take a new backup after changing the storage layout (Labs 8 and 9).",
           "commands": [
             "onspaces -c -d datadbs1 -p /opt/ibm/data/spaces/datadbs1 -o 0 -s 50000",
             "onstat -d | grep -E 'datadbs1|active'"
@@ -362,8 +362,65 @@
     },
     {
       "id": "n7",
-      "tabTitle": "7: Backup with ontape",
-      "title": "Lab 7: Backup with ontape",
+      "tabTitle": "7: Managing Logs",
+      "title": "Lab 7: Managing logical and physical logs",
+      "description": "Add and drop logical logs, switch the current log, look inside a log and resize the <strong>physical log</strong>. Sizes are in <strong>KB</strong>. The lab restores the original layout.",
+      "steps": [
+        {
+          "title": "Step 1 • Read the log list",
+          "tag": "onstat -l",
+          "explanation": "The flags column shows the state of every logical log: <strong>U</strong> used, <strong>F</strong> free, <strong>A</strong> newly added; <strong>B</strong> backed up; <strong>C</strong> current log; <strong>L</strong> contains the last checkpoint. A log can only be reused when it has been backed up.",
+          "commands": [
+            "onstat -l | sed -n '/^address/,$p'"
+          ]
+        },
+        {
+          "title": "Step 2 • Add a logical log",
+          "tag": "onparams -a",
+          "explanation": "<code>onparams -a -d &lt;dbspace&gt; -s &lt;size KB&gt;</code> adds one log file. It appears with flag <strong>A</strong> and is not used until a level 0 backup has been taken.",
+          "commands": [
+            "onparams -a -d rootdbs -s 2000",
+            "onstat -l | sed -n '/^address/,$p'"
+          ]
+        },
+        {
+          "title": "Step 3 • Drop a logical log",
+          "tag": "onparams -d",
+          "explanation": "<code>onparams -d -l &lt;number&gt; -y</code> drops a log that is not current and not needed. The command below picks the number of the log flagged <strong>A</strong>.",
+          "commands": [
+            "onparams -d -l $(onstat -l | awk 'substr($3,1,1)==\"A\" {print $2; exit}') -y",
+            "onstat -l | sed -n '/^address/,$p'"
+          ]
+        },
+        {
+          "title": "Step 4 • Switch the log and look inside",
+          "tag": "onmode -l / onlog",
+          "explanation": "<code>onmode -l</code> closes the current log and moves to the next one; <code>onmode -c</code> forces a checkpoint. <code>onlog -n &lt;uniqid&gt;</code> prints the records of one log (here the current one).",
+          "commands": [
+            "onmode -l",
+            "onmode -c",
+            "onstat -l | sed -n '/^address/,$p'",
+            "onlog -n $(onstat -l | awk 'substr($3,5,1)==\"C\" {print $4; exit}') | head -20"
+          ]
+        },
+        {
+          "title": "Step 5 • Physical log: look and resize",
+          "tag": "onparams -p",
+          "explanation": "The physical log keeps before-images for fast recovery. <code>onparams -p -s &lt;size KB&gt; -d &lt;dbspace&gt; -y</code> resizes (and may move) it. The server asks for a new level 0 backup afterwards. The last two commands put the original 50000 KB back.",
+          "commands": [
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'",
+            "onparams -p -s 60000 -d rootdbs -y",
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'",
+            "onparams -p -s 50000 -d rootdbs -y",
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n8",
+      "tabTitle": "8: Backup with ontape",
+      "title": "Lab 8: Backup with ontape",
       "description": "<strong>ontape</strong> writes a physical backup of the dbspaces (TAPEDEV) and a logical backup of the transaction logs (LTAPEDEV) to a file, tape or STDIO. Restores of ontape and onbar backups are not interchangeable.",
       "steps": [
         {
@@ -399,9 +456,9 @@
       ]
     },
     {
-      "id": "n8",
-      "tabTitle": "8: onbar & PSM",
-      "title": "Lab 8: Backup with onbar and the Informix Primary Storage Manager (PSM)",
+      "id": "n9",
+      "tabTitle": "9: onbar & PSM",
+      "title": "Lab 9: Backup with onbar and the Informix Primary Storage Manager (PSM)",
       "description": "<strong>onbar</strong> backs up and restores through a storage manager over the XBSA interface. The <strong>Informix Primary Storage Manager (PSM)</strong> is the storage manager that ships with the server and is the default (<code>BAR_BSALIB_PATH</code> points to <code>libbsapsm.so</code>). Backups of ontape and onbar are not compatible with each other.",
       "steps": [
         {
@@ -476,6 +533,437 @@
           "commands": [
             "onpsm -C check",
             "onpsm -C detail"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n10",
+      "tabTitle": "10: Sessions & Locks",
+      "title": "Lab 10: Sessions, locks and killing a session",
+      "description": "Find out who is connected, what a session holds, who blocks whom, and how to end a blocking session. Needs the <strong>stores_demo</strong> database from Lab 5. Background sessions are started with <code>&amp;</code> in the same terminal.",
+      "steps": [
+        {
+          "title": "Step 1 • Who is connected",
+          "tag": "onstat -u / -g ses",
+          "explanation": "<code>onstat -u</code> lists user threads (the <em>locks</em> column counts held locks); <code>onstat -g ses</code> lists sessions with their memory use. Session id 0-40 are internal threads.",
+          "commands": [
+            "onstat -u | head -14",
+            "onstat -g ses | head -14"
+          ]
+        },
+        {
+          "title": "Step 2 • Create a lock",
+          "tag": "BEGIN WORK; UPDATE",
+          "explanation": "This starts a session that updates a row in an open transaction and keeps it for 90 seconds, so the row stays locked. <code>onstat -k</code> shows the locks: the exclusive (X) lock on the row of <strong>customer</strong>.",
+          "commands": [
+            "(echo \"BEGIN WORK; UPDATE customer SET fname=fname WHERE customer_num=101;\"; sleep 90) | dbaccess stores_demo - >/dev/null 2>&1 & sleep 3",
+            "onstat -k | grep customer"
+          ]
+        },
+        {
+          "title": "Step 3 • Meet the lock",
+          "tag": "SET LOCK MODE",
+          "explanation": "By default a session gets an error if it meets a lock. <code>SET LOCK MODE TO NOT WAIT</code> fails at once (error -244 / ISAM -107, <em>record is locked</em>); <code>WAIT n</code> waits n seconds, then fails with ISAM -154 (<em>lock timeout expired</em>). <code>finderr</code> explains an error code. These two UPDATEs are expected to end with an error.",
+          "commands": [
+            "echo \"SET LOCK MODE TO NOT WAIT; UPDATE customer SET fname=fname WHERE customer_num=101;\" | dbaccess stores_demo -",
+            "echo \"SET LOCK MODE TO WAIT 3; UPDATE customer SET fname=fname WHERE customer_num=101;\" | dbaccess stores_demo -",
+            "finderr 107",
+            "finderr 154"
+          ]
+        },
+        {
+          "title": "Step 4 • Who blocks whom",
+          "tag": "syslocks",
+          "explanation": "A third session now waits for the lock (up to 100 seconds). In <strong>sysmaster</strong>, <code>syslocks</code> shows <em>owner</em> (the holder's session id) and <em>waiter</em> (the blocked session id). The holder is stored in the shell variable <code>HOLDER</code>.",
+          "commands": [
+            "echo \"SET LOCK MODE TO WAIT 100; UPDATE customer SET fname=fname WHERE customer_num=101;\" | dbaccess stores_demo - >/dev/null 2>&1 & sleep 3",
+            "echo \"SELECT owner AS holder_sid, waiter AS waiting_sid, tabname, type FROM syslocks WHERE dbsname = 'stores_demo' AND tabname = 'customer' AND waiter > 0;\" | dbaccess sysmaster -",
+            "HOLDER=$(echo \"SELECT FIRST 1 owner FROM syslocks WHERE dbsname = 'stores_demo' AND tabname = 'customer' AND waiter > 0;\" | dbaccess sysmaster - 2>/dev/null | awk '/^ *[0-9]+ *$/{print $1}'); echo HOLDER=$HOLDER",
+            "onstat -g ses $HOLDER | head -12"
+          ]
+        },
+        {
+          "title": "Step 5 • End the blocking session",
+          "tag": "onmode -z",
+          "explanation": "<code>onmode -z &lt;sid&gt;</code> terminates a session and rolls back its transaction. The waiting session then gets its lock and finishes. The terminated session is listed at the end of <code>onstat -g ses</code>.",
+          "commands": [
+            "onmode -z $HOLDER",
+            "sleep 3",
+            "echo \"SELECT COUNT(*) AS locks_left FROM syslocks WHERE dbsname = 'stores_demo' AND tabname = 'customer';\" | dbaccess sysmaster -",
+            "onstat -g ses | sed -n '/Last 20/,$p' | head -8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n11",
+      "tabTitle": "11: Users & Privileges",
+      "title": "Lab 11: Users, privileges and roles",
+      "description": "Informix authenticates against the <strong>operating system</strong>; the database stores only <strong>privileges</strong>: database level (CONNECT, RESOURCE, DBA), table and column level, and roles. Needs <strong>stores_demo</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • Who has access now",
+          "tag": "sysusers",
+          "explanation": "<code>usertype</code>: <strong>D</strong> DBA, <strong>R</strong> RESOURCE, <strong>C</strong> CONNECT, <strong>G</strong> role. <strong>public</strong> stands for everybody.",
+          "commands": [
+            "echo \"SELECT username, usertype FROM sysusers;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 2 • Database-level privileges",
+          "tag": "GRANT CONNECT / RESOURCE",
+          "explanation": "CONNECT allows queries on objects the user has been given access to; RESOURCE also allows creating tables. The user name does not have to exist at the moment of the GRANT, but it must exist in the operating system to log in.",
+          "commands": [
+            "echo \"GRANT CONNECT TO labuser; GRANT RESOURCE TO labuser; GRANT CONNECT TO labreader;\" | dbaccess stores_demo -",
+            "echo \"SELECT username, usertype FROM sysusers;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 3 • Table and column privileges",
+          "tag": "GRANT ON table",
+          "explanation": "Privileges can be given on a whole table or only on columns. <code>systabauth</code> and <code>syscolauth</code> store them (<em>s</em> select, <em>u</em> update, <em>i</em> insert, <em>d</em> delete, <em>x</em> index, <em>a</em> alter, <em>r</em> references; a <em>*</em> marks column-level privileges).",
+          "commands": [
+            "echo \"GRANT SELECT ON customer TO labuser; GRANT SELECT, UPDATE (fname, lname) ON customer TO labreader;\" | dbaccess stores_demo -",
+            "echo \"SELECT grantor, grantee, tabauth FROM systabauth WHERE tabid = (SELECT tabid FROM systables WHERE tabname = 'customer') AND grantee IN ('labuser', 'labreader', 'public');\" | dbaccess stores_demo -",
+            "echo \"SELECT grantee, colno, colauth FROM syscolauth WHERE tabid = (SELECT tabid FROM systables WHERE tabname = 'customer');\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 4 • Roles",
+          "tag": "CREATE ROLE",
+          "explanation": "A role bundles privileges; users are granted the role instead of each privilege.",
+          "commands": [
+            "echo \"CREATE ROLE labrole; GRANT SELECT ON orders TO labrole; GRANT labrole TO labuser;\" | dbaccess stores_demo -",
+            "echo \"SELECT * FROM sysroleauth;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 5 • Revoke and clean up",
+          "tag": "REVOKE",
+          "explanation": "<code>REVOKE</code> removes what <code>GRANT</code> gave. The last command shows the original two entries again.",
+          "commands": [
+            "echo \"REVOKE SELECT ON customer FROM labuser; REVOKE RESOURCE FROM labuser;\" | dbaccess stores_demo -",
+            "echo \"REVOKE ALL ON customer FROM labreader; REVOKE CONNECT FROM labuser; REVOKE CONNECT FROM labreader; DROP ROLE labrole;\" | dbaccess stores_demo -",
+            "echo \"SELECT username, usertype FROM sysusers;\" | dbaccess stores_demo -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n12",
+      "tabTitle": "12: Table Maintenance",
+      "title": "Lab 12: Table maintenance - statistics, integrity and space",
+      "description": "Keep the optimizer informed (<strong>UPDATE STATISTICS</strong>), verify structures (<strong>oncheck</strong>) and see how a table uses disk space. Needs <strong>stores_demo</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • What the catalog knows",
+          "tag": "systables",
+          "explanation": "<code>nrows</code> and <code>npused</code> (pages used) are table statistics kept in <strong>systables</strong>.",
+          "commands": [
+            "echo \"SELECT tabname, nrows, npused FROM systables WHERE tabname = 'customer';\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 2 • Update statistics",
+          "tag": "UPDATE STATISTICS",
+          "explanation": "<strong>LOW</strong> refreshes the table and index counts, <strong>MEDIUM</strong> and <strong>HIGH</strong> build column distributions (HIGH reads every row; use it on the leading index columns). Run it after large changes; the scheduler can also do this automatically (Lab 15).",
+          "commands": [
+            "echo \"UPDATE STATISTICS LOW FOR TABLE customer;\" | dbaccess stores_demo -",
+            "echo \"UPDATE STATISTICS MEDIUM FOR TABLE customer DISTRIBUTIONS ONLY;\" | dbaccess stores_demo -",
+            "echo \"UPDATE STATISTICS HIGH FOR TABLE customer(customer_num);\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 3 • Look at a distribution",
+          "tag": "dbschema -hd",
+          "explanation": "<code>dbschema -hd &lt;table&gt;</code> prints the stored distribution of a column: the value ranges the optimizer uses to estimate row counts.",
+          "commands": [
+            "dbschema -d stores_demo -hd customer | head -40"
+          ]
+        },
+        {
+          "title": "Step 4 • Check integrity",
+          "tag": "oncheck -cD / -cI",
+          "explanation": "<code>oncheck -cD</code> checks the data pages of a table, <code>-cI</code> its indexes. Silent output means no problem was found. (<code>oncheck -cr</code> and <code>-cc</code> check reserved pages and the catalog.)",
+          "commands": [
+            "oncheck -cD stores_demo:customer",
+            "oncheck -cI stores_demo:customer"
+          ]
+        },
+        {
+          "title": "Step 5 • Table layout and extents",
+          "tag": "oncheck -pt / -pe",
+          "explanation": "<code>oncheck -pt</code> reports extents, page and row counts; <code>oncheck -pe</code> lists every extent in the dbspace, so you can see where a table lives.",
+          "commands": [
+            "oncheck -pt stores_demo:customer | grep -iE 'extents|first extent|next extent|pages allocated|pages used|number of rows'",
+            "oncheck -pe | grep -E 'Chunk Pathname|customer'"
+          ]
+        },
+        {
+          "title": "Step 6 • Table activity",
+          "tag": "onstat -g ppf",
+          "explanation": "Partition profiles count reads, writes, lock waits and sequential scans per table (since the last <code>onstat -z</code>).",
+          "commands": [
+            "onstat -g ppf | grep -E 'partnum|stores_demo'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n13",
+      "tabTitle": "13: Data Movement",
+      "title": "Lab 13: Moving data - UNLOAD/LOAD and dbexport/dbimport",
+      "description": "<strong>UNLOAD</strong>/<strong>LOAD</strong> move one table as a delimited text file; <strong>dbexport</strong>/<strong>dbimport</strong> move a whole database (schema + data). Needs <strong>stores_demo</strong> and no other session connected to it.",
+      "steps": [
+        {
+          "title": "Step 1 • Export folder",
+          "tag": "mkdir",
+          "explanation": "All files go to a folder on the data volume.",
+          "commands": [
+            "mkdir -p /opt/ibm/data/export"
+          ]
+        },
+        {
+          "title": "Step 2 • UNLOAD one table",
+          "tag": "UNLOAD",
+          "explanation": "<code>UNLOAD TO '&lt;file&gt;' SELECT ...</code> writes the rows as text, fields separated by <strong>|</strong>.",
+          "commands": [
+            "echo \"UNLOAD TO '/opt/ibm/data/export/customer.unl' SELECT * FROM customer;\" | dbaccess stores_demo -",
+            "head -3 /opt/ibm/data/export/customer.unl"
+          ]
+        },
+        {
+          "title": "Step 3 • LOAD into a copy",
+          "tag": "LOAD",
+          "explanation": "<code>LOAD FROM '&lt;file&gt;' INSERT INTO &lt;table&gt;</code> reads the file into an existing table with matching columns.",
+          "commands": [
+            "echo \"CREATE TABLE customer_copy (customer_num SERIAL, fname CHAR(15), lname CHAR(15), company CHAR(20), address1 CHAR(20), address2 CHAR(20), city CHAR(15), state CHAR(2), zipcode CHAR(5), phone CHAR(18));\" | dbaccess stores_demo -",
+            "echo \"LOAD FROM '/opt/ibm/data/export/customer.unl' INSERT INTO customer_copy;\" | dbaccess stores_demo -",
+            "echo \"SELECT COUNT(*) AS rows_in_copy FROM customer_copy;\" | dbaccess stores_demo -",
+            "echo \"DROP TABLE customer_copy;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 4 • Export the whole database",
+          "tag": "dbexport",
+          "explanation": "<code>dbexport -o &lt;dir&gt; &lt;database&gt;</code> creates <em>&lt;database&gt;.exp</em> with one .unl file per table and a .sql schema script (<code>-q</code> = quiet).",
+          "commands": [
+            "dbexport -o /opt/ibm/data/export -q stores_demo",
+            "ls /opt/ibm/data/export/stores_demo.exp | head -20"
+          ]
+        },
+        {
+          "title": "Step 5 • Drop and import it again",
+          "tag": "dbimport",
+          "explanation": "After dropping the database, <code>dbimport</code> rebuilds it from the export: <code>-i</code> input folder, <code>-l</code> create it with logging, <code>-c</code> continue on errors.",
+          "commands": [
+            "echo \"DROP DATABASE stores_demo;\" | dbaccess sysmaster -",
+            "dbimport -c -i /opt/ibm/data/export -l -q stores_demo",
+            "echo \"SELECT COUNT(*) AS customers FROM customer;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 6 • Clean up",
+          "tag": "rm",
+          "explanation": "Remove the export files.",
+          "commands": [
+            "rm -rf /opt/ibm/data/export"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n14",
+      "tabTitle": "14: Performance",
+      "title": "Lab 14: Monitoring performance with onstat",
+      "description": "A quick tour of the counters an administrator reads first. All output is cumulative since start-up or the last <code>onstat -z</code>.",
+      "steps": [
+        {
+          "title": "Step 1 • Server profile",
+          "tag": "onstat -p",
+          "explanation": "Check <strong>%cached</strong> (read cache hit rate, aim above 95-99), <em>seqscans</em> (full table scans), <em>lockwaits/deadlks</em>, <em>ckpwaits</em> and <em>ovbuff</em>. The same counters are in <strong>sysmaster:sysprofile</strong>.",
+          "commands": [
+            "onstat -p",
+            "echo \"SELECT name, value FROM sysprofile WHERE name IN ('dskreads','bufreads','dskwrites','bufwrites','lockreqs','deadlks','seqscans','numckpts');\" | dbaccess sysmaster -"
+          ]
+        },
+        {
+          "title": "Step 2 • Buffer pool and page cleaning",
+          "tag": "onstat -R / -F",
+          "explanation": "<code>-R</code> shows the LRU queues of the buffer pool, <code>-F</code> the page cleaners. Foreground writes (<em>Fg Writes</em>) should stay near 0.",
+          "commands": [
+            "onstat -R | head -14",
+            "onstat -F"
+          ]
+        },
+        {
+          "title": "Step 3 • Checkpoints",
+          "tag": "onstat -g ckp",
+          "explanation": "Interval, trigger and duration of recent checkpoints; long <em>Block Time</em> or many <em>Waits</em> point to I/O or physical-log problems.",
+          "commands": [
+            "onstat -g ckp | head -14"
+          ]
+        },
+        {
+          "title": "Step 4 • Disk I/O",
+          "tag": "onstat -g iof / -g ioq",
+          "explanation": "<code>-g iof</code> shows reads, writes and average time per chunk file; <code>-g ioq</code> the I/O queues (long queues mean slow disks).",
+          "commands": [
+            "onstat -g iof | head -14",
+            "onstat -g ioq | head -14"
+          ]
+        },
+        {
+          "title": "Step 5 • Threads and virtual processors",
+          "tag": "onstat -g ath / -g sch",
+          "explanation": "<code>-g ath</code> lists all threads and what they wait for; <code>-g sch</code> shows how busy each virtual processor (VP) is.",
+          "commands": [
+            "onstat -g ath | head -15",
+            "onstat -g sch | head -12"
+          ]
+        },
+        {
+          "title": "Step 6 • Memory pools",
+          "tag": "onstat -g mem",
+          "explanation": "Memory pools with their total and free size; a pool that keeps growing may indicate a memory leak or a busy session.",
+          "commands": [
+            "onstat -g mem | head -14"
+          ]
+        },
+        {
+          "title": "Step 7 • Reset the counters",
+          "tag": "onstat -z",
+          "explanation": "<code>onstat -z</code> sets the cumulative counters to zero, so you can measure one test run. It does not affect data.",
+          "commands": [
+            "onstat -z",
+            "onstat -p | head -9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n15",
+      "tabTitle": "15: Scheduler",
+      "title": "Lab 15: The scheduler, command history and alerts (sysadmin)",
+      "description": "The <strong>sysadmin</strong> database runs the built-in scheduler: monitoring tasks, automatic update statistics, alerts, and a history of every administrative command. Everything is SQL.",
+      "steps": [
+        {
+          "title": "Step 1 • Enabled tasks",
+          "tag": "ph_task",
+          "explanation": "<code>ph_task</code> holds all tasks and sensors with their frequency (<em>days hh:mm:ss</em>).",
+          "commands": [
+            "echo \"SELECT tk_name, tk_frequency FROM ph_task WHERE tk_enable = 't' ORDER BY tk_name;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 2 • Results of recent runs",
+          "tag": "ph_run",
+          "explanation": "Every execution is logged in <code>ph_run</code>: return code <strong>0</strong> means success.",
+          "commands": [
+            "echo \"SELECT FIRST 8 r.run_id, t.tk_name, r.run_time, r.run_retcode FROM ph_run r, ph_task t WHERE r.run_task_id = t.tk_id ORDER BY r.run_id DESC;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 3 • Command history and alerts",
+          "tag": "command_history / ph_alert",
+          "explanation": "<code>command_history</code> records the SQL admin API calls (including those made by <code>onspaces</code>, <code>onparams</code> ... on newer versions); <code>ph_alert</code> holds alerts such as completed logical logs and extended chunks, colour-coded YELLOW/RED.",
+          "commands": [
+            "echo \"SELECT FIRST 5 cmd_number, cmd_exec_time, cmd_executed FROM command_history ORDER BY cmd_number DESC;\" | dbaccess sysadmin -",
+            "echo \"SELECT FIRST 5 id, alert_time, alert_color, alert_message FROM ph_alert ORDER BY id DESC;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 4 • Thresholds",
+          "tag": "ph_threshold",
+          "explanation": "Thresholds steer the automatic tasks, for example the <strong>AUS_*</strong> values of automatic update statistics.",
+          "commands": [
+            "echo \"SELECT name, value FROM ph_threshold WHERE name MATCHES 'AUS*' ORDER BY name;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 5 • Your own task",
+          "tag": "INSERT INTO ph_task",
+          "explanation": "This inserts a task that runs a query every minute, waits 70 seconds, shows its two or more runs and deletes the task again.",
+          "commands": [
+            "echo \"INSERT INTO ph_task (tk_name, tk_type, tk_group, tk_description, tk_execute, tk_start_time, tk_stop_time, tk_frequency, tk_next_execution, tk_enable) VALUES ('lab_stats', 'TASK', 'MISC', 'Lab: count databases', 'SELECT COUNT(*) FROM sysmaster:sysdatabases', '00:00:00', NULL, INTERVAL (1) MINUTE TO MINUTE, CURRENT, 't');\" | dbaccess sysadmin -",
+            "sleep 70",
+            "echo \"SELECT t.tk_name, r.run_time, r.run_retcode FROM ph_run r, ph_task t WHERE r.run_task_id = t.tk_id AND t.tk_name = 'lab_stats';\" | dbaccess sysadmin -",
+            "echo \"DELETE FROM ph_task WHERE tk_name = 'lab_stats';\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 6 • The SQL admin API",
+          "tag": "task() / admin()",
+          "explanation": "<code>task('&lt;command&gt;', ...)</code> runs administrative commands from SQL, for example from an application or a remote client.",
+          "commands": [
+            "echo \"EXECUTE FUNCTION task('onmode', 'c');\" | dbaccess sysadmin -",
+            "echo \"EXECUTE FUNCTION task('check extents');\" | dbaccess sysadmin -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n16",
+      "tabTitle": "16: Troubleshooting",
+      "title": "Lab 16: Troubleshooting - message log, error codes and parameters",
+      "description": "Where to look when something is wrong: the <strong>message log</strong>, <strong>error codes</strong>, the alarm program, and how to change a parameter without a restart.",
+      "steps": [
+        {
+          "title": "Step 1 • The message log",
+          "tag": "online.log",
+          "explanation": "<strong>MSGPATH</strong> names the message log: start-up, checkpoints, errors, assertion failures. This is the first file to read.",
+          "commands": [
+            "tail -20 $(onstat -c | awk '/^MSGPATH/{print $2}')",
+            "grep -i -E 'error|assert|warning|fail' $(onstat -c | awk '/^MSGPATH/{print $2}') | tail -5"
+          ]
+        },
+        {
+          "title": "Step 2 • Error codes",
+          "tag": "finderr",
+          "explanation": "<code>finderr &lt;number&gt;</code> explains an SQL (-2xx) or ISAM (-1xx) error number.",
+          "commands": [
+            "finderr 107",
+            "finderr 154",
+            "finderr 329"
+          ]
+        },
+        {
+          "title": "Step 3 • Produce and read an error",
+          "tag": "dbaccess",
+          "explanation": "A mistyped table name gives error <strong>-206</strong>; the next command explains it. (The first command is expected to end with an error.)",
+          "commands": [
+            "echo \"SELECT * FROM nosuchtable;\" | dbaccess stores_demo -",
+            "finderr 206"
+          ]
+        },
+        {
+          "title": "Step 4 • Alarms",
+          "tag": "ALARMPROGRAM",
+          "explanation": "Events (a full log, a failed chunk, ...) call the <strong>ALARMPROGRAM</strong> script, which can send mail or write alerts; the default also fills <code>sysadmin:ph_alert</code> (Lab 15). <strong>CONSOLE</strong> is a second log for console messages.",
+          "commands": [
+            "onstat -g cfg | grep -E '^(ALARMPROGRAM|CONSOLE|MSGPATH|ALRM_ALL_EVENTS)'"
+          ]
+        },
+        {
+          "title": "Step 5 • Change a parameter on the fly",
+          "tag": "onmode -wm / -wf",
+          "explanation": "<code>onmode -wm &lt;PARAM&gt;=&lt;value&gt;</code> changes a dynamic parameter in memory only (lost at restart); <code>-wf</code> also writes it to the ONCONFIG file. The <em>tunable</em> information is in <code>onstat -g cfg full</code>. LTXHWM (long-transaction high-water mark, default 70) is used here and restored.",
+          "commands": [
+            "onstat -g cfg full LTXHWM | sed -n '/min\\/max/,/current/p'",
+            "onmode -wm LTXHWM=80",
+            "onstat -g cfg LTXHWM | tail -2",
+            "onmode -wf LTXHWM=70",
+            "onstat -g cfg LTXHWM | tail -2",
+            "grep -E '^LTXHWM' $INFORMIXDIR/etc/$ONCONFIG"
+          ]
+        },
+        {
+          "title": "Step 6 • What differs from the file",
+          "tag": "onstat -g cfg diff",
+          "explanation": "Lists parameters whose running value differs from the ONCONFIG file.",
+          "commands": [
+            "onstat -g cfg diff | head -16"
           ]
         }
       ]

@@ -11,8 +11,9 @@ ifmx-lab-console/
 │   ├── diagnostics-quickstart/   # 3 labs: diagnostics with onstat/onmode
 │   │   ├── lab-data.json     # labs, steps, commands (stock Informix utilities only)
 │   │   └── scripts.json      # script name -> source shown on hover (optional)
-│   └── informix-for-newbies/     # 8 labs: modes, architecture, config, dbspaces, dbaccess, logs,
-│       ├── lab-data.json     #   ontape backup, onbar + Primary Storage Manager
+│   └── informix-for-newbies/     # 16 labs: modes, architecture, config, dbspaces, dbaccess, logs,
+│       ├── lab-data.json     #   ontape/onbar backup, sessions & locks, users, table maintenance,
+│       │                     #   data movement, performance, scheduler, troubleshooting
 │       └── scripts.json
 ├── labs-l3-optional/         # NOT mounted: L3 migration lab, needs the L3 helper scripts
 └── web-app/                  # nginx + static UI (no lab content, no DB knowledge baked in)
@@ -183,7 +184,8 @@ the browser (per lab set); *Download* gives you a `lab-data.json` to copy into t
 - The DB image is `linux/amd64` (emulated on Apple Silicon); first start takes about 30 s.
 - `informix-for-newbies`: the interactive `dbaccess` menu fails on the 15.0.1 image
   (`unexpected EOF on input (rgetkey)`), so lab 4 uses `INFO ...` statements instead.
-  Not covered: crash/fast recovery, `ontape` restore, warm `onbar -r`.
+  Not covered: crash/fast recovery, `ontape` restore, warm `onbar -r`. Labs 10-13 use `stores_demo`
+  (created in Lab 5); Lab 13 drops and re-imports it.
 - If `dbaccessdemo` hangs at "Dropping existing stores_demo database", another session still
   has the database open; close it and retry.
 - To use the L3 migration lab you would have to provide its helper scripts in the DB container;
