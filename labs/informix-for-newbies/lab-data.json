@@ -1,0 +1,400 @@
+{
+  "title": "Informix for Newbies",
+  "subtitle": "Operational modes, architecture, configuration, dbaccess, logs and backup (installation skipped)",
+  "defaultLabId": "n1",
+  "labs": [
+    {
+      "id": "n1",
+      "tabTitle": "1: First Look & Modes",
+      "title": "Lab 1: First look at the server and its operational modes",
+      "description": "Check the instance with <strong>onstat</strong> and move it between the off-line, quiescent, administration and on-line modes with <strong>onmode</strong> and <strong>oninit</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • Is the server running?",
+          "tag": "onstat",
+          "explanation": "<strong>onstat -</strong> is the quick check that the environment variables are right and the server is up. The header line shows the product, the version and edition (DE), the <strong>operational mode</strong>, the uptime, the allocated shared memory and the date and time.",
+          "commands": [
+            "onstat -",
+            "onstat -version"
+          ]
+        },
+        {
+          "title": "Step 2 • Environment",
+          "tag": "Environment",
+          "explanation": "The minimum environment is <strong>INFORMIXDIR</strong>, <strong>INFORMIXSERVER</strong>, <strong>INFORMIXSQLHOSTS</strong>, <strong>ONCONFIG</strong> and <strong>PATH</strong> including <code>$INFORMIXDIR/bin</code>. They are already set for the informix user in this container.",
+          "commands": [
+            "echo INFORMIXDIR=$INFORMIXDIR; echo INFORMIXSERVER=$INFORMIXSERVER; echo ONCONFIG=$ONCONFIG; echo INFORMIXSQLHOSTS=$INFORMIXSQLHOSTS",
+            "echo $PATH | tr ':' '\\n' | grep informix"
+          ]
+        },
+        {
+          "title": "Step 3 • Quiescent mode",
+          "tag": "onmode",
+          "explanation": "In <strong>quiescent mode</strong> only the administrator can work and there is no SQL access. <code>onmode -s</code> gets there gracefully and <code>onmode -m</code> returns to on-line. (<code>-y</code> answers the confirmation automatically.)",
+          "commands": [
+            "onmode -s -y",
+            "sleep 3; onstat -",
+            "onmode -m",
+            "onstat -"
+          ]
+        },
+        {
+          "title": "Step 4 • Administration mode",
+          "tag": "onmode",
+          "explanation": "<strong>Administration mode</strong> allows SQL access for user informix (or the users listed with <code>-U</code>) only.",
+          "commands": [
+            "onmode -j -y",
+            "sleep 3; onstat -",
+            "onmode -m",
+            "onstat -"
+          ]
+        },
+        {
+          "title": "Step 5 • Off-line and back on-line",
+          "tag": "oninit",
+          "explanation": "<code>onmode -ky</code> brings the server off-line (shared memory freed, no processes). <code>oninit</code> brings it on-line again. Warnings about deprecated parameters can be ignored. The web terminal keeps running while the engine is down.",
+          "commands": [
+            "onmode -ky",
+            "onstat -",
+            "oninit",
+            "sleep 8; onstat -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n2",
+      "tabTitle": "2: Architecture",
+      "title": "Lab 2: Instance architecture - memory, processes, storage",
+      "description": "An instance consists of <strong>shared memory</strong>, <strong>virtual processors</strong> (OS processes named oninit) and <strong>storage</strong> (chunks collected in dbspaces).",
+      "steps": [
+        {
+          "title": "Step 1 • Shared memory",
+          "tag": "onstat -g seg",
+          "explanation": "Segment classes: <strong>R</strong> resident, <strong>V</strong> virtual, <strong>M</strong> message, <strong>B</strong> buffer pool. The total size matches the value in the onstat header (Kbytes x 1024 = bytes). Compare it with the OS view.",
+          "commands": [
+            "onstat -g seg",
+            "ipcs -m",
+            "onstat - | head -3"
+          ]
+        },
+        {
+          "title": "Step 2 • Virtual processors",
+          "tag": "onstat -g glo",
+          "explanation": "VPs are organised into classes (CPU, ADM, MSC, AIO, ...), each responsible for a specific function. Every VP is one OS <code>oninit</code> process; the CPU VP is the parent of the ADM VP, which is the parent of all others.",
+          "commands": [
+            "onstat -g glo",
+            "ps -eo pid,ppid,cmd | grep [o]ninit | cut -c1-70"
+          ]
+        },
+        {
+          "title": "Step 3 • Storage: dbspaces and chunks",
+          "tag": "onstat -d",
+          "explanation": "A <strong>chunk</strong> is a unit of physical storage (raw device or a file, a 'cooked device'). A <strong>dbspace</strong> is a logical collection of chunks. The output maps chunks to dbspaces and shows sizes in pages.",
+          "commands": [
+            "onstat -d",
+            "ls -l /opt/ibm/data/spaces"
+          ]
+        },
+        {
+          "title": "Step 4 • Instance, database, table",
+          "tag": "SQL",
+          "explanation": "The logical organisation is: computer -> instance(s) -> databases -> tables, indexes, views, procedures. List the databases of this instance.",
+          "commands": [
+            "echo 'SELECT name, owner FROM sysdatabases;' | dbaccess sysmaster -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n3",
+      "tabTitle": "3: Configuration",
+      "title": "Lab 3: Configuration, server names and communication",
+      "description": "Parameters live in the <strong>ONCONFIG</strong> file; server names and protocols in <strong>sqlhosts</strong>. Precedence: SQL, then session (environment), then instance.",
+      "steps": [
+        {
+          "title": "Step 1 • The ONCONFIG file",
+          "tag": "onstat -c",
+          "explanation": "<code>onstat -c</code> displays the ONCONFIG file of the running instance; <code>onstat -g cfg</code> shows every parameter with its current value.",
+          "commands": [
+            "onstat -c | head -25",
+            "onstat -g cfg | head -25"
+          ]
+        },
+        {
+          "title": "Step 2 • One parameter in detail",
+          "tag": "onstat -g cfg full",
+          "explanation": "<code>onstat -g cfg full &lt;parameter&gt;</code> shows range, default, onconfig value and current value, and whether the parameter is dynamically tunable (<em>tunable</em> column).",
+          "commands": [
+            "onstat -g cfg full ROOTSIZE",
+            "onstat -g cfg full TAPEDEV"
+          ]
+        },
+        {
+          "title": "Step 3 • Server names (sqlhosts)",
+          "tag": "sqlhosts",
+          "explanation": "A <strong>server name</strong> is the entry point for local or remote connections. The <code>sqlhosts</code> columns are: server name, protocol (onsoctcp = sockets/TCP), host name and port or service. <code>DBSERVERNAME</code> and <code>DBSERVERALIASES</code> in ONCONFIG must have matching entries.",
+          "commands": [
+            "cat $INFORMIXSQLHOSTS",
+            "grep -E '^(DBSERVERNAME|DBSERVERALIASES)' $INFORMIXDIR/etc/$ONCONFIG"
+          ]
+        },
+        {
+          "title": "Step 4 • Client connection",
+          "tag": "INFORMIXSERVER",
+          "explanation": "The client chooses the entry with <strong>INFORMIXSERVER</strong>. The server listens on the port defined for the names it read from ONCONFIG at start-up.",
+          "commands": [
+            "INFORMIXSERVER=informix dbaccess sysmaster - <<< \"SELECT DBINFO('dbhostname') AS host FROM systables WHERE tabid = 1;\"",
+            "onstat -g ntt | head -12"
+          ]
+        },
+        {
+          "title": "Step 5 • Message log",
+          "tag": "onstat -m",
+          "explanation": "<code>onstat -m</code> prints the location of the message log and its last entries (checkpoints, errors, mode changes).",
+          "commands": [
+            "onstat -m | tail -15"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n4",
+      "tabTitle": "4: dbaccess & Demo DB",
+      "title": "Lab 4: dbaccess and the demo database",
+      "description": "<strong>dbaccess</strong> submits SQL in screen mode or command-line mode. <strong>dbaccessdemo</strong> creates the demonstration database.",
+      "steps": [
+        {
+          "title": "Step 1 • Create the demo database",
+          "tag": "dbaccessdemo",
+          "explanation": "Create <strong>stores_demo</strong> with transactional logging (<code>-log</code>) and without TimeSeries data (<code>-nots</code>). The default dbspace is rootdbs. <code>echo n</code> answers N to the question about copying the SQL scripts. If it seems to hang at <em>'Dropping existing stores_demo database'</em>, another session still has the database open: close that dbaccess session (or find it with <code>onstat -g ses</code>) and run the command again.",
+          "commands": [
+            "echo n | dbaccessdemo stores_demo -log -nots",
+            "echo 'SELECT tabname FROM systables WHERE tabid > 99;' | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 2 • Command-line mode",
+          "tag": "dbaccess",
+          "explanation": "Every SQL statement ends with a semicolon. <code>-e</code> echoes each statement.",
+          "commands": [
+            "echo 'SELECT COUNT(*) FROM customer;' | dbaccess stores_demo -",
+            "dbaccess -e stores_demo - <<< 'SELECT FIRST 3 customer_num, fname, lname FROM customer;'"
+          ]
+        },
+        {
+          "title": "Step 3 • SQL command file",
+          "tag": "dbaccess",
+          "explanation": "A file can be the argument; the database is connected implicitly when its name is given. Lines beginning with <code>!</code> in a script run as shell commands.",
+          "commands": [
+            "echo 'SELECT COUNT(*) AS orders FROM orders; SELECT COUNT(*) AS items FROM items;' > /tmp/ifmx.sql",
+            "dbaccess -e stores_demo /tmp/ifmx.sql"
+          ]
+        },
+        {
+          "title": "Step 4 • Schema",
+          "tag": "dbschema",
+          "explanation": "<code>dbschema</code> extracts the DDL of a table, including indexes and constraints.",
+          "commands": [
+            "dbschema -d stores_demo -t customer"
+          ]
+        },
+        {
+          "title": "Step 5 • Table information (shortcut equivalents)",
+          "tag": "dbaccess",
+          "explanation": "The menu shortcuts <code>-tis</code> (Table, Info, Status), <code>-tic</code> (Columns), <code>-tiop</code> (Primary constraint) and <code>-qnr</code> (Query, New, Run) belong to dbaccess <strong>screen mode</strong>. In this lab the screen mode of the Informix 15 <code>dbaccess</code> ends immediately with <em>'unexpected EOF on input (rgetkey)'</em>, so the same information is read with the SQL <strong>INFO</strong> statements, which work in command-line mode.",
+          "commands": [
+            "echo 'INFO STATUS FOR customer;' | dbaccess stores_demo -",
+            "echo 'INFO COLUMNS FOR customer;' | dbaccess stores_demo -",
+            "echo 'INFO INDEXES FOR customer;' | dbaccess stores_demo -",
+            "echo 'INFO TABLES;' | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 6 • Rows per page",
+          "tag": "oncheck",
+          "explanation": "A page has a 24-byte header and a 4-byte timestamp; every row also needs a 4-byte slot. For a 2 KB page: (2048 - 24 - 4) / (row size + 4) rows fit. <code>oncheck -pt</code> shows the real figures for a table.",
+          "commands": [
+            "oncheck -pt stores_demo:customer | grep -iE 'rowsize|rows per page|number of pages|extents|Table fragmented|Page Size' | head -12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n5",
+      "tabTitle": "5: Logs & Checkpoints",
+      "title": "Lab 5: Logical log, physical log and checkpoints",
+      "description": "Transactions are written to the <strong>logical logs</strong>; the <strong>physical log</strong> holds 'before images' of pages. A <strong>checkpoint</strong> flushes modified pages to disk, after which all data on disk is consistent.",
+      "steps": [
+        {
+          "title": "Step 1 • Logical logs",
+          "tag": "onstat -l",
+          "explanation": "Flags: <strong>U</strong> used, <strong>B</strong> backed up, <strong>C</strong> current, <strong>L</strong> contains the last checkpoint.",
+          "commands": [
+            "onstat -l"
+          ]
+        },
+        {
+          "title": "Step 2 • Force a checkpoint",
+          "tag": "onmode -c",
+          "explanation": "<code>onmode -c</code> forces a checkpoint; the message log records it.",
+          "commands": [
+            "onmode -c",
+            "onstat -m | grep -i checkpoint | tail -3"
+          ]
+        },
+        {
+          "title": "Step 3 • Generate log activity",
+          "tag": "dbaccessdemo",
+          "explanation": "Compare <code>onstat -l</code> <strong>before</strong> and <strong>after</strong> repeated logged activity. Recreating the demo database writes to the logical log; it is run <strong>5 times</strong> in a loop (about 10-15 seconds) and its screen output is sent to <code>/dev/null</code>, so only the two <code>onstat -l</code> listings are shown. Watch the <em>used</em> column and how <strong>C</strong> (current log) and <strong>L</strong> (log with the last checkpoint) move on to later logs. Full logs show <strong>B</strong> (backed up) here because the log backup device <code>LTAPEDEV</code> is <code>/dev/null</code>; with a real device they are flagged only after a log backup (Lab 6).",
+          "commands": [
+            "onstat -l",
+            "for i in 1 2 3 4 5; do echo n | dbaccessdemo stores_demo -log -nots > /dev/null 2>&1; done",
+            "onstat -l"
+          ]
+        },
+        {
+          "title": "Step 4 • Log configuration",
+          "tag": "onstat -g cfg",
+          "explanation": "Number and size of the logical logs and the size of the physical log are configuration parameters.",
+          "commands": [
+            "onstat -g cfg LOGFILES",
+            "onstat -g cfg LOGSIZE",
+            "onstat -g cfg PHYSFILE"
+          ]
+        },
+        {
+          "title": "Step 5 • A correct shutdown",
+          "tag": "onmode",
+          "explanation": "A correct shutdown (<code>onmode -ky</code>) performs an implicit checkpoint. Fast recovery still runs on every start-up, but after a correct shutdown it has almost nothing to do: <em>Physical Recovery</em> restores only a few pages and <em>Logical Recovery</em> finds <em>0 Committed, 0 Rolled Back, 0 Open</em> transactions. The last lines of the message log do not show this - the recovery entries are written earlier during start-up, so <code>grep</code> the message log file (<code>online.log</code>, its path is the <code>MSGPATH</code> parameter) for them.",
+          "commands": [
+            "onmode -ky",
+            "oninit",
+            "sleep 8; onstat -",
+            "grep -E 'Recovery|On-Line Mode' $(onstat -c | awk '/^MSGPATH/{print $2}') | tail -8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n6",
+      "tabTitle": "6: Backup with ontape",
+      "title": "Lab 6: Backup with ontape",
+      "description": "<strong>ontape</strong> writes a physical backup of the dbspaces (TAPEDEV) and a logical backup of the transaction logs (LTAPEDEV) to a file, tape or STDIO. Restores of ontape and onbar backups are not interchangeable.",
+      "steps": [
+        {
+          "title": "Step 1 • Backup devices",
+          "tag": "onmode -wf",
+          "explanation": "Create two files and point TAPEDEV and LTAPEDEV at them. <code>onmode -wf</code> changes dynamically tunable parameters in the ONCONFIG file without a restart.",
+          "commands": [
+            "mkdir -p /opt/ibm/data/backup && touch /opt/ibm/data/backup/dbs.l0 /opt/ibm/data/backup/logs.bak",
+            "onmode -wf TAPEDEV=/opt/ibm/data/backup/dbs.l0",
+            "onmode -wf LTAPEDEV=/opt/ibm/data/backup/logs.bak",
+            "onstat -g cfg TAPEDEV"
+          ]
+        },
+        {
+          "title": "Step 2 • Physical backup (level 0)",
+          "tag": "ontape -s",
+          "explanation": "<code>ontape -s -L 0</code> backs up all dbspaces. It waits for the 'mount tape' prompt; <code>echo</code> supplies the Return.",
+          "commands": [
+            "echo | ontape -s -L 0",
+            "ls -l /opt/ibm/data/backup"
+          ]
+        },
+        {
+          "title": "Step 3 • Logical backup",
+          "tag": "ontape -a",
+          "explanation": "<code>ontape -a</code> backs up all full logical logs. They are then flagged <strong>B</strong> (backed up) in <code>onstat -l</code>.",
+          "commands": [
+            "rm -f /opt/ibm/data/backup/logs.bak; touch /opt/ibm/data/backup/logs.bak",
+            "echo | ontape -a",
+            "onstat -l"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n7",
+      "tabTitle": "7: onbar & PSM",
+      "title": "Lab 7: Backup with onbar and the Informix Primary Storage Manager (PSM)",
+      "description": "<strong>onbar</strong> backs up and restores through a storage manager over the XBSA interface. The <strong>Informix Primary Storage Manager (PSM)</strong> is the storage manager that ships with the server and is the default (<code>BAR_BSALIB_PATH</code> points to <code>libbsapsm.so</code>). Backups of ontape and onbar are not compatible with each other.",
+      "steps": [
+        {
+          "title": "Step 1 • BAR and PSM configuration",
+          "tag": "onstat -g cfg",
+          "explanation": "The BAR_* and PSM_* parameters are already set. <code>BAR_BSALIB_PATH</code> is the XBSA library of the storage manager (here the PSM library), <code>PSM_CATALOG_PATH</code> is where the PSM catalog lives, and <code>PSM_DBS_POOL</code> / <code>PSM_LOG_POOL</code> name the pools used for storage-space and logical-log backups.",
+          "commands": [
+            "onstat -g cfg | grep -E '^(BAR_BSALIB_PATH|BAR_ACT_LOG|PSM_CATALOG_PATH|PSM_DBS_POOL|PSM_LOG_POOL)'"
+          ]
+        },
+        {
+          "title": "Step 2 • Pools and devices",
+          "tag": "onpsm",
+          "explanation": "<code>onpsm</code> manages the PSM. The first call creates the catalog automatically. A <strong>pool</strong> groups devices (DBSPOOL for storage spaces, LOGPOOL for logical logs); a <strong>device</strong> is a directory (FILE), STDIO or cloud target with a priority.",
+          "commands": [
+            "onpsm -P list",
+            "onpsm -D list"
+          ]
+        },
+        {
+          "title": "Step 3 • Add your own devices",
+          "tag": "onpsm -D add",
+          "explanation": "Add one directory per pool with priority HIGH (priority is a word: HIGHEST, HIGH, LOW or READ-ONLY, not a number). Higher-priority devices are used first.",
+          "commands": [
+            "mkdir -p /opt/ibm/data/psm/dbs /opt/ibm/data/psm/logs",
+            "onpsm -D add /opt/ibm/data/psm/dbs -g DBSPOOL -p HIGH -t FILE",
+            "onpsm -D add /opt/ibm/data/psm/logs -g LOGPOOL -p HIGH -t FILE",
+            "onpsm -D list"
+          ]
+        },
+        {
+          "title": "Step 4 • Whole-system backup",
+          "tag": "onbar -b -w",
+          "explanation": "<code>onbar -b -w</code> backs up all storage spaces (level 0) and the critical files (ixbar, oncfg, onconfig, sqlhosts) through the PSM. Everything is stored as <strong>objects</strong> in the catalog.",
+          "commands": [
+            "onbar -b -w",
+            "onpsm -O list"
+          ]
+        },
+        {
+          "title": "Step 5 • Logical-log backup",
+          "tag": "onbar -b -l",
+          "explanation": "Generate log activity, then back up the full logical logs with <code>onbar -b -l</code>. They appear as new objects (named <code>/informix/0/&lt;log number&gt;</code>), and the log is flagged <strong>B</strong> in <code>onstat -l</code>.",
+          "commands": [
+            "for i in 1 2 3; do echo n | dbaccessdemo stores_demo -log -nots > /dev/null 2>&1; done",
+            "onbar -b -l",
+            "onpsm -O list",
+            "onstat -l"
+          ]
+        },
+        {
+          "title": "Step 6 • Verify the backup",
+          "tag": "onbar -v",
+          "explanation": "<code>onbar -v -w</code> verifies the consistency of the whole-system backup without restoring it.",
+          "commands": [
+            "onbar -v -w"
+          ]
+        },
+        {
+          "title": "Step 7 • Activity log and object details",
+          "tag": "bar_act.log",
+          "explanation": "The BAR activity log records every backup, storage-manager session and error; when a backup fails, look here first. <code>onpsm -O detail</code> shows an object including its physical location.",
+          "commands": [
+            "tail -15 $INFORMIXDIR/tmp/bar_act.log",
+            "onpsm -O detail -o 1"
+          ]
+        },
+        {
+          "title": "Step 8 • PSM catalog",
+          "tag": "onpsm -C",
+          "explanation": "The PSM catalog is itself critical: without it the backups cannot be found. <code>onpsm -C check</code> checks it, <code>onpsm -C detail</code> summarises it, and <code>onpsm -C backup</code> saves it to a JSON file.",
+          "commands": [
+            "onpsm -C check",
+            "onpsm -C detail"
+          ]
+        }
+      ]
+    }
+  ]
+}
