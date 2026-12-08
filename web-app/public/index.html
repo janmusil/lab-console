@@ -210,7 +210,7 @@
 
         .lab-tab {
             padding: 8px 12px;
-            font-size: 11.5px;
+            font-size: calc(11.5px * var(--lab-scale, 1));
             font-weight: 600;
             color: var(--text-muted);
             cursor: pointer;
@@ -247,14 +247,14 @@
         }
 
         .lab-title {
-            font-size: 13.5px;
+            font-size: calc(13.5px * var(--lab-scale, 1));
             font-weight: 700;
             color: #fff;
             margin-bottom: 4px;
         }
 
         .lab-desc {
-            font-size: 11px;
+            font-size: calc(11px * var(--lab-scale, 1));
             color: var(--text-secondary);
             line-height: 1.4;
         }
@@ -276,7 +276,7 @@
         }
 
         .step-num {
-            font-size: 11px;
+            font-size: calc(11px * var(--lab-scale, 1));
             font-weight: 700;
             color: #78a9ff;
             text-transform: uppercase;
@@ -284,7 +284,7 @@
         }
 
         .step-tag {
-            font-size: 10px;
+            font-size: calc(10px * var(--lab-scale, 1));
             padding: 1px 6px;
             border-radius: 3px;
             background-color: rgba(36, 161, 72, 0.15);
@@ -293,7 +293,7 @@
         }
 
         .step-expl {
-            font-size: 11.5px;
+            font-size: calc(11.5px * var(--lab-scale, 1));
             color: var(--text-secondary);
             line-height: 1.45;
             margin-bottom: 8px;
@@ -333,7 +333,7 @@
 
         .cmd-text {
             font-family: var(--font-mono);
-            font-size: 11px;
+            font-size: calc(11px * var(--lab-scale, 1));
             color: var(--accent-amber);
             overflow: hidden;
             text-overflow: ellipsis;
@@ -341,7 +341,7 @@
         }
 
         .cmd-action-tag {
-            font-size: 10px;
+            font-size: calc(10px * var(--lab-scale, 1));
             color: #78a9ff;
             font-weight: 600;
             white-space: nowrap;
@@ -599,6 +599,10 @@
             border: 1px solid rgba(138, 63, 252, 0.4);
         }
 
+
+        .font-btn { padding: 1px 7px; font-weight: 700; }
+        .font-value { min-width: 40px; text-align: center; cursor: pointer; color: var(--text-secondary); }
+
         .terminal-iframe {
             flex: 1;
             width: 100%;
@@ -630,6 +634,17 @@
                 <span>📝 Custom Config</span>
                 <a href="javascript:void(0)" onclick="resetCustomData()" style="color:#ff8389; margin-left:4px; text-decoration:none;" title="Reset back to the lab-data.json from the mounted folder">✕</a>
             </span>
+
+            <div class="toggle-container" title="Font size of the lab text (left) and the terminal (right)">
+                <span>Labs</span>
+                <button class="btn btn-outline font-btn" onclick="changeFont('lab', -1)" title="Smaller lab text">A&minus;</button>
+                <span id="labFontValue" class="font-value" onclick="changeFont('lab', 0)" title="Click to reset">100%</span>
+                <button class="btn btn-outline font-btn" onclick="changeFont('lab', 1)" title="Larger lab text">A+</button>
+                <span style="margin-left:6px;">Terminal</span>
+                <button class="btn btn-outline font-btn" onclick="changeFont('term', -1)" title="Smaller terminal text">A&minus;</button>
+                <span id="termFontValue" class="font-value" onclick="changeFont('term', 0)" title="Click to reset">14 px</span>
+                <button class="btn btn-outline font-btn" onclick="changeFont('term', 1)" title="Larger terminal text">A+</button>
+            </div>
 
             <div class="toggle-container" title="When ON, clicking commands executes them immediately with Enter.">
                 <span>Instant Exec</span>
@@ -1280,6 +1295,50 @@
                 }
             });
         }
+
+
+        // Font size controls: lab text (CSS scale) and terminal (xterm fontSize), kept in localStorage
+        const FONT = {
+            lab:  { key: 'font_lab_pct',   def: 100, min: 70, max: 200, step: 10 },
+            term: { key: 'font_term_px',   def: 14,  min: 8,  max: 32,  step: 1 }
+        };
+        function getFont(kind) {
+            const f = FONT[kind];
+            const v = parseInt(localStorage.getItem(f.key), 10);
+            return isNaN(v) ? f.def : Math.min(f.max, Math.max(f.min, v));
+        }
+        function applyLabFont() {
+            const v = getFont('lab');
+            document.documentElement.style.setProperty('--lab-scale', v / 100);
+            document.getElementById('labFontValue').textContent = v + '%';
+        }
+        function applyTermFont(target) {
+            const v = getFont('term');
+            document.getElementById('termFontValue').textContent = v + ' px';
+            const targets = target ? [target] : [1, 2];
+            targets.forEach(t => {
+                const frame = getTermFrame(t);
+                const cw = frame && frame.contentWindow;
+                try {
+                    if (cw && cw.term && cw.term.options) {
+                        cw.term.options.fontSize = v;
+                        // ttyd re-fits the terminal (rows/cols) on window resize
+                        cw.dispatchEvent(new Event('resize'));
+                    }
+                } catch (e) { console.warn('Terminal font error:', e); }
+            });
+        }
+        function changeFont(kind, dir) {
+            const f = FONT[kind];
+            const v = dir === 0 ? f.def : Math.min(f.max, Math.max(f.min, getFont(kind) + dir * f.step));
+            localStorage.setItem(f.key, v);
+            if (kind === 'lab') applyLabFont(); else applyTermFont();
+        }
+        applyLabFont();
+        ['termFrame1', 'termFrame2'].forEach((id, i) => {
+            document.getElementById(id).addEventListener('load', () => runWhenTermReady(i + 1, () => applyTermFont(i + 1)));
+        });
+        runWhenTermReady(1, () => applyTermFont(1));
 
         // Reload terminal iframe
         function reloadTerminalFrame(target = 1) {
