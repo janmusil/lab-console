@@ -600,8 +600,14 @@
         }
 
 
-        .font-btn { padding: 1px 7px; font-weight: 700; }
-        .font-value { min-width: 40px; text-align: center; cursor: pointer; color: var(--text-secondary); }
+        .font-ctl { display: inline-flex; align-items: center; gap: 2px; font-size: 10px; color: var(--text-muted);
+                    background: #121314; border: 1px solid var(--border); border-radius: 4px; padding: 1px 4px; }
+        .font-ctl button { background: none; border: none; color: var(--text-secondary); font-size: 12px; line-height: 1;
+                           width: 14px; height: 16px; cursor: pointer; border-radius: 3px; padding: 0; }
+        .font-ctl button:hover { background: var(--border); color: #fff; }
+        .font-value { min-width: 24px; text-align: center; cursor: pointer; color: var(--text-secondary); }
+        .font-lbl { margin-right: 1px; }
+        .font-sep { width: 1px; height: 12px; background: var(--border); margin: 0 3px; }
 
         .terminal-iframe {
             flex: 1;
@@ -635,15 +641,10 @@
                 <a href="javascript:void(0)" onclick="resetCustomData()" style="color:#ff8389; margin-left:4px; text-decoration:none;" title="Reset back to the lab-data.json from the mounted folder">✕</a>
             </span>
 
-            <div class="toggle-container" title="Font size of the lab text (left) and the terminal (right)">
-                <span>Labs</span>
-                <button class="btn btn-outline font-btn" onclick="changeFont('lab', -1)" title="Smaller lab text">A&minus;</button>
-                <span id="labFontValue" class="font-value" onclick="changeFont('lab', 0)" title="Click to reset">100%</span>
-                <button class="btn btn-outline font-btn" onclick="changeFont('lab', 1)" title="Larger lab text">A+</button>
-                <span style="margin-left:6px;">Terminal</span>
-                <button class="btn btn-outline font-btn" onclick="changeFont('term', -1)" title="Smaller terminal text">A&minus;</button>
-                <span id="termFontValue" class="font-value" onclick="changeFont('term', 0)" title="Click to reset">14 px</span>
-                <button class="btn btn-outline font-btn" onclick="changeFont('term', 1)" title="Larger terminal text">A+</button>
+            <div class="font-ctl" title="Font size: lab text (left) and terminal (right). Click the value to reset.">
+                <span class="font-lbl">Lab</span><button onclick="changeFont('lab', -1)" title="Smaller lab text">&minus;</button><span id="labFontValue" class="font-value" onclick="changeFont('lab', 0)" title="Reset to 100%">100%</span><button onclick="changeFont('lab', 1)" title="Larger lab text">+</button>
+                <span class="font-sep"></span>
+                <span class="font-lbl">Term</span><button onclick="changeFont('term', -1)" title="Smaller terminal text">&minus;</button><span id="termFontValue" class="font-value" onclick="changeFont('term', 0)" title="Reset to 14 px">14</span><button onclick="changeFont('term', 1)" title="Larger terminal text">+</button>
             </div>
 
             <div class="toggle-container" title="When ON, clicking commands executes them immediately with Enter.">
@@ -1314,7 +1315,7 @@
         }
         function applyTermFont(target) {
             const v = getFont('term');
-            document.getElementById('termFontValue').textContent = v + ' px';
+            document.getElementById('termFontValue').textContent = v;
             const targets = target ? [target] : [1, 2];
             targets.forEach(t => {
                 const frame = getTermFrame(t);

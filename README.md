@@ -165,7 +165,7 @@ Reload the page and pick `my-lab` in the **Lab set** drop-down. `lab-data.json` 
 `title`, `subtitle`, `defaultLabId`, `labs[] { id, tabTitle, env, title, description,
 splitTerminal?, steps[] { title, tag, explanation, commands[], targetTerminal? } }`.
 
-The header has **A− / A+** buttons for the lab text (left, 70-200 %, step 10) and for the
+The header has a compact **− / +** control (`Lab` / `Term`) for the lab text (left, 70-200 %, step 10) and for the
 terminal (right, 8-32 px, step 1); clicking the value resets it. Both are stored in the browser
 and re-applied on reload and on *Reconnect*.
 
