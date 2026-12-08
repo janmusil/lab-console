@@ -190,7 +190,8 @@
 
         /* Sidebar */
         .sidebar {
-            width: 440px;
+            width: var(--sidebar-w, 440px);
+            min-width: 240px;
             background-color: var(--bg-sidebar);
             border-right: 1px solid var(--border);
             display: flex;
@@ -198,6 +199,21 @@
             overflow-y: auto;
             flex-shrink: 0;
         }
+
+        /* Draggable divider between lab text and terminal */
+        .v-divider {
+            width: 5px;
+            margin-left: -3px;
+            flex-shrink: 0;
+            cursor: col-resize;
+            background: transparent;
+            position: relative;
+            z-index: 5;
+        }
+        .v-divider:hover, .v-divider.dragging { background: #0f62fe; }
+        .drag-shield { display: none; position: fixed; inset: 0; z-index: 1000; cursor: col-resize; }
+        body.dragging-divider .drag-shield { display: block; }
+        body.dragging-divider { user-select: none; }
 
         /* Tab Navigation for Labs */
         .lab-nav {
@@ -619,6 +635,7 @@
     </style>
 </head>
 <body>
+    <div class="drag-shield"></div>
 
     <!-- Header -->
     <header>
@@ -681,6 +698,7 @@
             <nav class="lab-nav" id="labNavContainer"></nav>
             <div id="labPanelsContainer"></div>
         </aside>
+        <div class="v-divider" id="vDivider" title="Drag to resize (double-click to reset)"></div>
 
         <!-- Live Terminal Window -->
         <main class="terminal-panel">
@@ -1340,6 +1358,51 @@
             document.getElementById(id).addEventListener('load', () => runWhenTermReady(i + 1, () => applyTermFont(i + 1)));
         });
         runWhenTermReady(1, () => applyTermFont(1));
+
+
+        // Draggable divider: width of the lab panel, kept in localStorage
+        (function initVDivider() {
+            const KEY = 'sidebar_w', DEF = 440, MIN = 240;
+            const div = document.getElementById('vDivider');
+            const clamp = w => Math.max(MIN, Math.min(window.innerWidth - 300, w));
+            const apply = w => document.documentElement.style.setProperty('--sidebar-w', clamp(w) + 'px');
+            const saved = parseInt(localStorage.getItem(KEY), 10);
+            if (!isNaN(saved)) apply(saved);
+
+            const reset = () => {
+                apply(DEF); localStorage.removeItem(KEY);
+                window.dispatchEvent(new Event('resize'));
+            };
+            let lastDown = 0;
+            div.addEventListener('mousedown', e => {
+                e.preventDefault();
+                // double-click = two quick presses (the drag shield swallows the real dblclick event)
+                const now = Date.now();
+                if (now - lastDown < 400) { lastDown = 0; reset(); return; }
+                lastDown = now;
+                let moved = false;
+                div.classList.add('dragging');
+                document.body.classList.add('dragging-divider');
+                const move = ev => { moved = true; apply(ev.clientX); };
+                const up = ev => {
+                    document.removeEventListener('mousemove', move);
+                    document.removeEventListener('mouseup', up);
+                    div.classList.remove('dragging');
+                    document.body.classList.remove('dragging-divider');
+                    if (moved) {
+                        lastDown = 0;
+                        localStorage.setItem(KEY, clamp(ev.clientX));
+                        window.dispatchEvent(new Event('resize'));   // let ttyd refit its rows/cols
+                    }
+                };
+                document.addEventListener('mousemove', move);
+                document.addEventListener('mouseup', up);
+            });
+            window.addEventListener('resize', () => {
+                const w = parseInt(localStorage.getItem(KEY), 10);
+                if (!isNaN(w)) apply(w);
+            });
+        })();
 
         // Reload terminal iframe
         function reloadTerminalFrame(target = 1) {

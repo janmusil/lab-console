@@ -169,6 +169,10 @@ The header has a compact **− / +** control (`Lab` / `Term`) for the lab text (
 terminal (right, 8-32 px, step 1); clicking the value resets it. Both are stored in the browser
 and re-applied on reload and on *Reconnect*.
 
+The vertical divider between the lab text and the terminal can be **dragged** (lab panel 240 px up
+to the window width minus 300 px); **double-click** it to reset to 440 px. The width is stored in
+the browser and the terminal refits its rows and columns.
+
 `✏️ Edit Labs` opens the visual editor for the selected lab set. *Save & Apply* is stored in
 the browser (per lab set); *Download* gives you a `lab-data.json` to copy into the folder.
 
