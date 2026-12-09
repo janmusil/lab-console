@@ -1,4 +1,4 @@
-# Local configuration (create from env.example)
+# Local configuration (create from .env.example in each stack directory; matches informix/.env and postgresql/.env)
 .env
 
 # macOS / editors

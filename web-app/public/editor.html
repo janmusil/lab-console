@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Informix Lab Data Editor</title>
+    <title>Lab Data Editor</title>
     <style>
         :root {
             --bg-primary: #121314;
@@ -650,7 +650,7 @@
         <div class="header-brand">
             <span class="logo-badge">LAB EDITOR</span>
             <div>
-                <div class="header-title">IBM Informix Lab Configuration Editor</div>
+                <div class="header-title">Lab Configuration Editor</div>
                 <div class="header-subtitle">Visual and JSON Editor for Lab Steps, Explanations & Commands</div>
             </div>
         </div>
@@ -748,8 +748,8 @@
     <script>
         // State
         let labData = {
-            title: "Informix 14.10 & 15.0 Level 3 Tech Lab",
-            subtitle: "Interactive Migration, Storage, Indexes & Live Query Plan",
+            title: "Technology Lab",
+            subtitle: "Interactive Lab",
             defaultLabId: "lab1",
             labs: []
         };
@@ -979,8 +979,8 @@
                         </div>
 
                         <div class="form-group">
-                            <label class="form-label">Environment Command <span class="desc">(Optional default setup, e.g. source chenv_14)</span></label>
-                            <input type="text" class="form-input" value="${escapeQuotes(currentLab.env || '')}" placeholder="source chenv_14" oninput="updateLabField('env', this.value)">
+                            <label class="form-label">Environment Command <span class="desc">(Optional default setup, e.g. source setenv.sh)</span></label>
+                            <input type="text" class="form-input" value="${escapeQuotes(currentLab.env || '')}" placeholder="source setenv.sh" oninput="updateLabField('env', this.value)">
                         </div>
 
                         <div class="form-group">
@@ -1233,7 +1233,7 @@
                         title: "Step 1 • Initial Setup",
                         tag: "Setup",
                         explanation: "Explain what this step accomplishes.",
-                        commands: ["onstat -"]
+                        commands: ["echo hello"]
                     }
                 ]
             };
@@ -1287,7 +1287,7 @@
                 title: `Step ${stepNum} • Title`,
                 tag: `Step ${stepNum}`,
                 explanation: "Detailed explanation of step actions and output expectations.",
-                commands: ["onstat -"]
+                commands: ["echo hello"]
             });
             selectedLabIndex = lIdx;
             selectedStepIndex = lab.steps.length - 1;

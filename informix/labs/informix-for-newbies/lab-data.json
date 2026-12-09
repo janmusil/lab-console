@@ -1,0 +1,1393 @@
+{
+  "title": "Informix for Newbies",
+  "subtitle": "Operational modes, architecture, configuration, dbaccess, logs, backup and everyday administration (installation skipped)",
+  "defaultLabId": "n1",
+  "labs": [
+    {
+      "id": "n1",
+      "tabTitle": "1: First Look & Modes",
+      "title": "Lab 1: First look at the server and its operational modes",
+      "description": "Check the instance with <strong>onstat</strong> and move it between the off-line, quiescent, administration and on-line modes with <strong>onmode</strong> and <strong>oninit</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • Is the server running?",
+          "tag": "onstat",
+          "explanation": "<strong>onstat -</strong> is the quick check that the environment variables are right and the server is up. The header line shows the product, the version and edition (DE), the <strong>operational mode</strong>, the uptime, the allocated shared memory and the date and time.",
+          "commands": [
+            "onstat -",
+            "onstat -version"
+          ]
+        },
+        {
+          "title": "Step 2 • Environment",
+          "tag": "Environment",
+          "explanation": "The minimum environment is <strong>INFORMIXDIR</strong>, <strong>INFORMIXSERVER</strong>, <strong>INFORMIXSQLHOSTS</strong>, <strong>ONCONFIG</strong> and <strong>PATH</strong> including <code>$INFORMIXDIR/bin</code>. They are already set for the informix user in this container.",
+          "commands": [
+            "echo INFORMIXDIR=$INFORMIXDIR; echo INFORMIXSERVER=$INFORMIXSERVER; echo ONCONFIG=$ONCONFIG; echo INFORMIXSQLHOSTS=$INFORMIXSQLHOSTS",
+            "echo $PATH | tr ':' '\\n' | grep informix"
+          ]
+        },
+        {
+          "title": "Step 3 • Quiescent mode",
+          "tag": "onmode",
+          "explanation": "In <strong>quiescent mode</strong> only the administrator can work and there is no SQL access. <code>onmode -s</code> gets there gracefully and <code>onmode -m</code> returns to on-line. (<code>-y</code> answers the confirmation automatically.)",
+          "commands": [
+            "onmode -s -y",
+            "onstat -",
+            "onmode -m",
+            "onstat -"
+          ]
+        },
+        {
+          "title": "Step 4 • Administration mode",
+          "tag": "onmode",
+          "explanation": "<strong>Administration mode</strong> allows SQL access for user informix (or the users listed with <code>-U</code>) only.",
+          "commands": [
+            "onmode -j -y",
+            "onstat -",
+            "onmode -m",
+            "onstat -"
+          ]
+        },
+        {
+          "title": "Step 5 • Off-line and back on-line",
+          "tag": "oninit",
+          "explanation": "<code>onmode -ky</code> brings the server off-line (shared memory freed, no processes). <code>oninit</code> brings it on-line again. Warnings about deprecated parameters can be ignored. The web terminal keeps running while the engine is down.",
+          "commands": [
+            "onmode -ky",
+            "onstat -",
+            "oninit",
+            "onstat -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n2",
+      "tabTitle": "2: Architecture",
+      "title": "Lab 2: Instance architecture - memory, processes, storage",
+      "description": "An instance consists of <strong>shared memory</strong>, <strong>virtual processors</strong> (OS processes named oninit) and <strong>storage</strong> (chunks collected in dbspaces).",
+      "steps": [
+        {
+          "title": "Step 1 • Shared memory",
+          "tag": "onstat -g seg",
+          "explanation": "Segment classes: <strong>R</strong> resident, <strong>V</strong> virtual, <strong>M</strong> message, <strong>B</strong> buffer pool. The total size matches the value in the onstat header (Kbytes x 1024 = bytes). Compare it with the OS view.",
+          "commands": [
+            "onstat -g seg",
+            "ipcs -m",
+            "onstat - | head -3"
+          ]
+        },
+        {
+          "title": "Step 2 • Virtual processors",
+          "tag": "onstat -g glo",
+          "explanation": "VPs are organised into classes (CPU, ADM, MSC, AIO, ...), each responsible for a specific function. Every VP is one OS <code>oninit</code> process; the CPU VP is the parent of the ADM VP, which is the parent of all others.",
+          "commands": [
+            "onstat -g glo",
+            "ps -eo pid,ppid,cmd | grep [o]ninit | cut -c1-70"
+          ]
+        },
+        {
+          "title": "Step 3 • Storage: dbspaces and chunks",
+          "tag": "onstat -d",
+          "explanation": "A <strong>chunk</strong> is a unit of physical storage (raw device or a file, a 'cooked device'). A <strong>dbspace</strong> is a logical collection of chunks. The output maps chunks to dbspaces and shows sizes in pages.",
+          "commands": [
+            "onstat -d",
+            "ls -l /opt/ibm/data/spaces"
+          ]
+        },
+        {
+          "title": "Step 4 • Instance, database, table",
+          "tag": "SQL",
+          "explanation": "The logical organisation is: computer -> instance(s) -> databases -> tables, indexes, views, procedures. List the databases of this instance.",
+          "commands": [
+            "echo 'SELECT name, owner FROM sysdatabases;' | dbaccess sysmaster -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n3",
+      "tabTitle": "3: Configuration",
+      "title": "Lab 3: Configuration, server names and communication",
+      "description": "Parameters live in the <strong>ONCONFIG</strong> file; server names and protocols in <strong>sqlhosts</strong>. Precedence: SQL, then session (environment), then instance.",
+      "steps": [
+        {
+          "title": "Step 1 • The ONCONFIG file",
+          "tag": "onstat -c",
+          "explanation": "<code>onstat -c</code> displays the ONCONFIG file of the running instance; <code>onstat -g cfg</code> shows every parameter with its current value.",
+          "commands": [
+            "onstat -c | head -25",
+            "onstat -g cfg | head -25"
+          ]
+        },
+        {
+          "title": "Step 2 • One parameter in detail",
+          "tag": "onstat -g cfg full",
+          "explanation": "<code>onstat -g cfg full &lt;parameter&gt;</code> shows range, default, onconfig value and current value, and whether the parameter is dynamically tunable (<em>tunable</em> column).",
+          "commands": [
+            "onstat -g cfg full ROOTSIZE",
+            "onstat -g cfg full TAPEDEV"
+          ]
+        },
+        {
+          "title": "Step 3 • Server names (sqlhosts)",
+          "tag": "sqlhosts",
+          "explanation": "A <strong>server name</strong> is the entry point for local or remote connections. The <code>sqlhosts</code> columns are: server name, protocol (onsoctcp = sockets/TCP), host name and port or service. <code>DBSERVERNAME</code> and <code>DBSERVERALIASES</code> in ONCONFIG must have matching entries.",
+          "commands": [
+            "cat $INFORMIXSQLHOSTS",
+            "grep -E '^(DBSERVERNAME|DBSERVERALIASES)' $INFORMIXDIR/etc/$ONCONFIG"
+          ]
+        },
+        {
+          "title": "Step 4 • Client connection",
+          "tag": "INFORMIXSERVER",
+          "explanation": "The client chooses the entry with <strong>INFORMIXSERVER</strong>. The server listens on the port defined for the names it read from ONCONFIG at start-up.",
+          "commands": [
+            "INFORMIXSERVER=informix dbaccess sysmaster - <<< \"SELECT DBINFO('dbhostname') AS host FROM systables WHERE tabid = 1;\"",
+            "onstat -g ntt | head -12"
+          ]
+        },
+        {
+          "title": "Step 5 • Message log",
+          "tag": "onstat -m",
+          "explanation": "<code>onstat -m</code> prints the location of the message log and its last entries (checkpoints, errors, mode changes).",
+          "commands": [
+            "onstat -m"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n4",
+      "tabTitle": "4: Dbspaces & Chunks",
+      "title": "Lab 4: Adding dbspaces and growing them",
+      "description": "A <strong>dbspace</strong> is a logical unit built from one or more <strong>chunks</strong> (files or raw devices). You grow storage by <strong>creating a dbspace</strong>, <strong>adding a chunk</strong> to it, or <strong>extending an extendable chunk</strong>. A dbspace can also use a <strong>non-default page size</strong>. Sizes passed to <code>onspaces</code> are in <strong>KB</strong>; <code>onstat -d</code> shows <strong>pages</strong> (2 KB for rootdbs and datadbs1). The lab cleans up after itself in the last step.",
+      "steps": [
+        {
+          "title": "Step 1 • What exists now",
+          "tag": "onstat -d / sysmaster",
+          "explanation": "Start with the current layout: only <strong>rootdbs</strong> with one chunk. The same information is available as SQL from the <strong>sysmaster</strong> database (<code>sysdbspaces</code>, <code>syschunks</code>), which is handy for scripts.",
+          "commands": [
+            "onstat -d",
+            "dbaccess sysmaster - <<< \"SELECT d.name, c.chknum, c.chksize, c.nfree, c.fname FROM sysdbspaces d, syschunks c WHERE d.dbsnum = c.dbsnum ORDER BY 1, 2;\""
+          ]
+        },
+        {
+          "title": "Step 2 • Prepare the chunk file",
+          "tag": "touch / chmod",
+          "explanation": "A chunk is a file (or raw device) that must <strong>exist before</strong> it is added, be owned by <strong>informix</strong>, group <strong>informix</strong>, and have permissions <strong>660</strong>; otherwise <code>onspaces</code> refuses it. Here the chunk files live next to the root chunk.",
+          "commands": [
+            "touch /opt/ibm/data/spaces/datadbs1 && chmod 660 /opt/ibm/data/spaces/datadbs1",
+            "ls -l /opt/ibm/data/spaces"
+          ]
+        },
+        {
+          "title": "Step 3 • Create a dbspace",
+          "tag": "onspaces -c -d",
+          "explanation": "<code>onspaces -c -d &lt;name&gt; -p &lt;path&gt; -o &lt;offset&gt; -s &lt;size KB&gt;</code> creates the dbspace and its first chunk. 50000 KB = 25000 pages of 2 KB. The warning about a level 0 archive is expected: take a new backup after changing the storage layout (Labs 9 and 10).",
+          "commands": [
+            "onspaces -c -d datadbs1 -p /opt/ibm/data/spaces/datadbs1 -o 0 -s 50000",
+            "onstat -d"
+          ]
+        },
+        {
+          "title": "Step 4 • Create a database and place its tables",
+          "tag": "CREATE DATABASE ... IN",
+          "explanation": "<code>CREATE DATABASE &lt;name&gt; IN &lt;dbspace&gt;</code> chooses the <strong>database dbspace</strong>: it holds the system catalog (<code>systables</code>, <code>syscolumns</code>, ...) and is the <strong>default location of every table</strong> that is created without an <code>IN</code> clause. <strong>Creating databases in rootdbs is not recommended.</strong> That is where a database lands when <code>IN</code> is omitted. Rootdbs holds the instance's own critical data (reserved pages, the physical and logical logs, <em>sysmaster</em>, <em>sysadmin</em>); user data growing there competes for space with the logs, cannot be separated for backup, restore or I/O tuning, and rootdbs cannot be dropped or easily moved. Create a dedicated dbspace for application data instead. There are two layouts. <strong>(a) Everything in one dbspace:</strong> the database is created <code>IN datadbs1</code> and all tables without <code>IN</code> land there too, as in this step. <strong>(b) Database in one dbspace, tables spread over others:</strong> the catalog stays in the database dbspace and individual tables are placed elsewhere with <code>CREATE TABLE ... IN &lt;other dbspace&gt;</code> (large or hot tables on faster disks, or a different page size, as in Step 8). <code>dbinfo('dbspace', partnum)</code> shows where an object really lives. Then check the free pages: <code>nfree</code> of the chunk drops by the pages the table uses.",
+          "commands": [
+            "dbaccess sysmaster - <<< \"CREATE DATABASE spacedemo IN datadbs1;\"",
+            "dbaccess spacedemo - <<< \"CREATE TABLE big (id SERIAL, txt CHAR(200)); INSERT INTO big (txt) SELECT FIRST 1000 'x' FROM systables a, systables b; SELECT COUNT(*) FROM big;\"",
+            "dbaccess sysmaster - <<< \"SELECT name, dbinfo('dbspace', partnum) AS db_dbspace FROM sysdatabases WHERE name = 'spacedemo';\"",
+            "dbaccess spacedemo - <<< \"SELECT tabname, dbinfo('dbspace', partnum) AS dbspace FROM systables WHERE tabname IN ('systables', 'big');\"",
+            "dbaccess sysmaster - <<< \"SELECT d.name, c.chknum, c.chksize, c.nfree FROM sysdbspaces d, syschunks c WHERE d.dbsnum = c.dbsnum AND d.name = 'datadbs1';\""
+          ]
+        },
+        {
+          "title": "Step 5 • Grow it: add a chunk",
+          "tag": "onspaces -a",
+          "explanation": "<code>onspaces -a &lt;dbspace&gt; -p &lt;path&gt; -o &lt;offset&gt; -s &lt;size KB&gt;</code> adds another chunk to an existing dbspace; the new space is available immediately. The chunk file must be prepared as in Step 2.",
+          "commands": [
+            "touch /opt/ibm/data/spaces/datadbs1_2 && chmod 660 /opt/ibm/data/spaces/datadbs1_2",
+            "onspaces -a datadbs1 -p /opt/ibm/data/spaces/datadbs1_2 -o 0 -s 20000",
+            "onstat -d | grep -E 'datadbs1|active'"
+          ]
+        },
+        {
+          "title": "Step 6 • Grow it: extend a chunk",
+          "tag": "modify chunk extend",
+          "explanation": "An existing chunk can also be made bigger without a new file. It must first be marked <strong>extendable</strong>; then <code>modify chunk extend</code> grows it by the given number of KB (the file is enlarged). Both are SQL admin API calls in the <strong>sysadmin</strong> database. Without the first call you get <em>Chunk 2 is not marked as extendable</em>. Chunk 2 is the first chunk of datadbs1 (see <code>chknum</code> above). <strong>Watch the flags column</strong> of the <em>Chunks</em> section of <code>onstat -d</code>: for the datadbs1 chunk it reads <code>PO-B-D</code> before and <code>PO-BED</code> after <code>modify chunk extendable</code>. The new <strong>E</strong> (5th position) means the chunk is <strong>extendable</strong>. The rootdbs chunk already shows it. Extending itself does not change the flags, only the <code>size</code> and <code>free</code> columns grow (25000 to 30000 pages of 2 KB).",
+          "commands": [
+            "onstat -d",
+            "dbaccess sysadmin - <<< \"EXECUTE FUNCTION task('modify chunk extendable', 2);\"",
+            "onstat -d",
+            "dbaccess sysadmin - <<< \"EXECUTE FUNCTION task('modify chunk extend', 2, 10000);\"",
+            "onstat -d"
+          ]
+        },
+        {
+          "title": "Step 7 • Check the result in MB",
+          "tag": "sysmaster",
+          "explanation": "Chunk 1: 50000 KB created + 10000 KB extended = 60000 KB = 30000 pages. Chunk 2: 20000 KB = 10000 pages. Together 40000 pages × 2 KB = 80000 KB. The query divides by 1048576 (1024 × 1024), so it shows <strong>80000 / 1024 = 78.1 MB</strong>, not 80 MB. <code>free_mb</code> is a bit lower (about 74 MB) because the chunk metadata, the tblspace and the 1000-row table <code>big</code> use some pages. A sum per dbspace in MB, from the system catalog:",
+          "commands": [
+            "dbaccess sysmaster - <<< \"SELECT d.name, COUNT(*) AS chunks, ROUND(SUM(c.chksize) * d.pagesize / 1048576, 1) AS total_mb, ROUND(SUM(c.nfree) * d.pagesize / 1048576, 1) AS free_mb FROM sysdbspaces d, syschunks c WHERE d.dbsnum = c.dbsnum GROUP BY d.name, d.pagesize ORDER BY 1;\""
+          ]
+        },
+        {
+          "title": "Step 8 • Dbspace with a different page size",
+          "tag": "onspaces -c -d -k",
+          "explanation": "The default page size is the platform page size (<strong>2 KB</strong> here, <strong>4 KB</strong> on Windows and AIX). In Informix 15 a dbspace page size must be between <strong>2 KB and 256 KB</strong>, set with <code>-k &lt;page size KB&gt;</code>. With a 2 KB default the allowed values are <strong>2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128 and 256</strong>; with a 4 KB default they are <strong>4, 8, 12, 16, 32, 64, 128 and 256</strong>. Why? Wide rows fit on one page (a 3000-byte row does not fit a 2 KB page), big indexes get a shallower B-tree, and sequential scans read more data per I/O. Every page size needs its own <strong>buffer pool</strong>: it is created automatically when the first dbspace of that size appears (see <code>onstat -g buf</code>). Two things to remember: the page size is fixed for the dbspace at creation, and a table and its indexes can live in a different page-size dbspace than the database itself. Sizes in <code>onspaces</code> stay in KB, so 50000 KB = 6250 pages of 8 KB; <code>onstat -d</code> counts pages of the dbspace's own size, while <code>sysmaster:syschunks</code> always counts <strong>2 KB</strong> units (6250 × 4 = 25000). <em>Limit:</em> a 16 KB dbspace needs <code>PHYSBUFF</code> of at least 256; with the value 128 used here <code>onspaces</code> answers <em>Physical log buffer is too small to support a cache for the requested page size</em>, so this demo uses 8 KB.",
+          "commands": [
+            "onstat -g buf | grep 'Buffer pool page size'",
+            "touch /opt/ibm/data/spaces/dbs8k && chmod 660 /opt/ibm/data/spaces/dbs8k",
+            "onspaces -c -d dbs8k -k 8 -p /opt/ibm/data/spaces/dbs8k -o 0 -s 50000",
+            "onstat -d | grep -E 'dbs8k|active'",
+            "onstat -g buf | grep 'Buffer pool page size'",
+            "dbaccess spacedemo - <<< \"CREATE TABLE wide (id SERIAL, txt CHAR(200)) IN dbs8k; INSERT INTO wide (txt) SELECT FIRST 1000 'x' FROM systables a, systables b; SELECT tabname, dbinfo('dbspace', partnum) AS dbspace, pagesize FROM systables WHERE tabname IN ('big', 'wide');\"",
+            "dbaccess sysmaster - <<< \"SELECT d.name, d.pagesize, c.chksize * 2048 / 1048576 AS total_mb, c.nfree * 2048 / 1048576 AS free_mb FROM sysdbspaces d, syschunks c WHERE d.dbsnum = c.dbsnum AND d.name IN ('datadbs1', 'dbs8k') ORDER BY 1, 3;\""
+          ]
+        },
+        {
+          "title": "Step 9 • Tune the buffer pool dynamically",
+          "tag": "onmode -wf BUFFERPOOL",
+          "explanation": "The server keeps one <code>BUFFERPOOL</code> line per page size in <strong>onconfig</strong> (see <code>onstat -g buf</code> and the lines the 8 KB dbspace added). Most attributes (<code>buffers</code>, <code>lrus</code>) need a restart, but <code>lru_min_dirty</code> and <code>lru_max_dirty</code> are <strong>dynamically tunable</strong>: <code>onmode -wf</code> changes them in memory <em>and</em> in the onconfig file, <code>onmode -wm</code> in memory only. Two rules: manual LRU tuning works only when <strong>AUTO_LRU_TUNING</strong> is off (otherwise: <em>AUTO_LRU_TUNING must be disabled</em>), and the value must repeat the unchanged attributes of that pool (<code>size</code>, <code>buffers</code>, <code>lrus</code>); changing anything else is refused with <em>Only attributes lru_min_dirty and lru_max_dirty may be tuned dynamically</em>. Here the 2 KB pool goes from 50/60 to 40/50 and back. Note that <code>onmode -wf</code> cannot <em>remove</em> a BUFFERPOOL line (see the next step).",
+          "commands": [
+            "onstat -g cfg BUFFERPOOL",
+            "onmode -wf \"BUFFERPOOL=size=2K,buffers=50000,lrus=8,lru_min_dirty=40,lru_max_dirty=50\"",
+            "onmode -wm AUTO_LRU_TUNING=0",
+            "onmode -wf \"BUFFERPOOL=size=2K,buffers=50000,lrus=8,lru_min_dirty=40,lru_max_dirty=50\"",
+            "onstat -g cfg BUFFERPOOL",
+            "grep ^BUFFERPOOL $INFORMIXDIR/etc/$ONCONFIG",
+            "onmode -wf \"BUFFERPOOL=size=2K,buffers=50000,lrus=8,lru_min_dirty=50,lru_max_dirty=60\"",
+            "onmode -wm AUTO_LRU_TUNING=1",
+            "onstat -g cfg BUFFERPOOL"
+          ]
+        },
+        {
+          "title": "Step 10 • Clean up",
+          "tag": "onspaces -d",
+          "explanation": "A dbspace can only be dropped when no table lives in it, so drop the database first. <code>onspaces -d &lt;dbspace&gt; -y</code> drops the dbspace and all its chunks (<code>-y</code> skips the confirmation); the files stay on disk and are removed with <code>rm</code>. Creating the 8 KB dbspace also made the server add a <code>BUFFERPOOL size=8K</code> line to the <strong>onconfig</strong> file. It stays there after the dbspace is gone (the pool itself is only released at the next restart). <code>onmode -wf</code> can tune a BUFFERPOOL (Step 9) but not delete an entry, so the next commands delete that non-default definition with <code>sed</code> and list what is left. Only the <code>default</code> and <code>size=2K</code> definitions belong to the original configuration. Editing onconfig by hand changes nothing in the running instance: the file is read only at start-up, and the 8 KB buffer pool created during this lab is still in memory (<code>onstat -g buf</code> lists it). To make the server accept the cleaned-up onconfig, <strong>restart the instance</strong>: <code>onmode -ky</code> shuts it down and <code>oninit</code> starts it again (as in Lab 1; warnings about deprecated parameters can be ignored). If <code>onstat -</code> right after <code>oninit</code> still reports that shared memory is not initialized or the server is in recovery, wait a moment and repeat it. When the header shows <strong>On-Line</strong>, only the 2 KB buffer pool is left.",
+          "commands": [
+            "dbaccess sysmaster - <<< \"DROP DATABASE spacedemo;\"",
+            "onspaces -d datadbs1 -y",
+            "onspaces -d dbs8k -y",
+            "rm -f /opt/ibm/data/spaces/datadbs1 /opt/ibm/data/spaces/datadbs1_2 /opt/ibm/data/spaces/dbs8k",
+            "onstat -d | grep -E 'rootdbs|datadbs1|dbs8k|active'",
+            "grep ^BUFFERPOOL $INFORMIXDIR/etc/$ONCONFIG",
+            "sed -i --follow-symlinks '/^BUFFERPOOL[[:space:]]*size=8K/d' $INFORMIXDIR/etc/$ONCONFIG",
+            "grep ^BUFFERPOOL $INFORMIXDIR/etc/$ONCONFIG",
+            "onstat -g buf | grep 'Buffer pool page size'",
+            "onmode -ky",
+            "oninit",
+            "onstat -",
+            "onstat -g buf | grep 'Buffer pool page size'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n5",
+      "tabTitle": "5: dbaccess & Demo DB",
+      "title": "Lab 5: dbaccess and the demo database",
+      "description": "<strong>dbaccess</strong> submits SQL in screen mode or command-line mode. <strong>dbaccessdemo</strong> creates the demonstration database.",
+      "steps": [
+        {
+          "title": "Step 1 • Create the demo database",
+          "tag": "dbaccessdemo",
+          "explanation": "Create <strong>stores_demo</strong> with transactional logging (<code>-log</code>) and without TimeSeries data (<code>-nots</code>). The default dbspace is rootdbs. <code>echo n</code> answers N to the question about copying the SQL scripts. If it seems to hang at <em>'Dropping existing stores_demo database'</em>, another session still has the database open: close that dbaccess session (or find it with <code>onstat -g ses</code>) and run the command again.",
+          "commands": [
+            "echo n | dbaccessdemo stores_demo -log -nots",
+            "echo 'SELECT tabname FROM systables WHERE tabid > 99;' | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 2 • Command-line mode",
+          "tag": "dbaccess",
+          "explanation": "Every SQL statement ends with a semicolon. <code>-e</code> echoes each statement.",
+          "commands": [
+            "echo 'SELECT COUNT(*) FROM customer;' | dbaccess stores_demo -",
+            "dbaccess -e stores_demo - <<< 'SELECT FIRST 3 customer_num, fname, lname FROM customer;'"
+          ]
+        },
+        {
+          "title": "Step 3 • Interactive mode",
+          "tag": "dbaccess - -",
+          "explanation": "Without a pipe or a file, <code>dbaccess</code> reads SQL typed at its <strong>prompt</strong>. <code>dbaccess - -</code> starts a session with <strong>no database selected</strong> (a statement sent before connecting fails with <em>349: Database not selected yet</em>), so the first statement is <code>DATABASE stores_demo;</code>. (<code>dbaccess stores_demo -</code> would connect directly.) At the <code>&gt;</code> prompt type any SQL statement ending with a semicolon; it runs when you press Enter and the result appears below it. <strong>Click the commands in order</strong>: the first one starts dbaccess, the following ones are typed into its prompt, not into the shell. To leave, press <strong>Ctrl-D</strong> (end of input) on an empty prompt, here the <em>Ctrl+D</em> button in the header; dbaccess prints <em>Database closed</em> and you are back in the shell. A plain <code>exit</code> would not work, as it is not an SQL statement.",
+          "commands": [
+            "dbaccess - -",
+            "DATABASE stores_demo;",
+            "SELECT FIRST 2 customer_num, lname FROM customer;",
+            "SELECT COUNT(*) FROM orders;",
+            "INFO COLUMNS FOR state;"
+          ]
+        },
+        {
+          "title": "Step 4 • SQL command file",
+          "tag": "dbaccess",
+          "explanation": "A file can be the argument; the database is connected implicitly when its name is given. Lines beginning with <code>!</code> in a script run as shell commands.",
+          "commands": [
+            "echo 'SELECT COUNT(*) AS orders FROM orders; SELECT COUNT(*) AS items FROM items;' > /tmp/ifmx.sql",
+            "dbaccess -e stores_demo /tmp/ifmx.sql"
+          ]
+        },
+        {
+          "title": "Step 5 • Schema",
+          "tag": "dbschema",
+          "explanation": "<code>dbschema</code> extracts the DDL of a table, including indexes and constraints.",
+          "commands": [
+            "dbschema -d stores_demo -t customer"
+          ]
+        },
+        {
+          "title": "Step 6 • Table information (shortcut equivalents)",
+          "tag": "dbaccess",
+          "explanation": "The menu shortcuts <code>-tis</code> (Table, Info, Status), <code>-tic</code> (Columns), <code>-tiop</code> (Primary constraint) and <code>-qnr</code> (Query, New, Run) belong to dbaccess <strong>screen mode</strong>. In this lab the screen mode of the Informix 15 <code>dbaccess</code> ends immediately with <em>'unexpected EOF on input (rgetkey)'</em>, so the same information is read with the SQL <strong>INFO</strong> statements, which work in command-line mode.",
+          "commands": [
+            "echo 'INFO STATUS FOR customer;' | dbaccess stores_demo -",
+            "echo 'INFO COLUMNS FOR customer;' | dbaccess stores_demo -",
+            "echo 'INFO INDEXES FOR customer;' | dbaccess stores_demo -",
+            "echo 'INFO TABLES;' | dbaccess stores_demo -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n5b",
+      "tabTitle": "6: oncheck & Consistency",
+      "title": "Lab 6: oncheck - daily consistency checks",
+      "description": "<strong>oncheck</strong> reads the on-disk structures: the <strong>-p</strong> options print information, the <strong>-c</strong> options check consistency. This lab covers the everyday checks; the page layout itself is studied in Lab 17. Needs <strong>stores_demo</strong> from Lab 5.",
+      "steps": [
+        {
+          "title": "Step 1 • Check the instance structures",
+          "tag": "oncheck -cr / -cR / -cc / -ce",
+          "explanation": "The everyday consistency check starts with the instance itself. <code>-cr</code> checks each of the <strong>root dbspace reserved pages</strong>: it validates the contents of the ONCONFIG file kept in the <em>PAGE_CONFIG</em> reserved page, ensures that all chunks can be opened, that chunks do not overlap and that chunk sizes are correct. <code>-cR</code> performs the same checking and validation and <em>also</em> checks all <strong>logical-log and physical-log pages</strong> for consistency. <code>-cr</code> is considerably faster because it does not read the log pages, so use <code>-cr</code> for the frequent check and <code>-cR</code> when you have more time or suspect the logs (for example before a backup or after a crash). <code>-cc</code> validates the <strong>system catalogs</strong>; without a database name it checks <strong>every</strong> database, <code>-cc stores_demo</code> only that one. <code>-ce</code> checks the <strong>extents</strong> of every dbspace and lists the chunk usage. Without a problem the commands only print what they validated; an error is reported as a message and a non-zero <strong>exit code</strong> (<code>$?</code>), which makes them usable in scripts and cron jobs.",
+          "commands": [
+            "oncheck -cr; echo exit code: $?",
+            "oncheck -cR; echo exit code: $?",
+            "oncheck -cc stores_demo | tail -6; echo exit code: ${PIPESTATUS[0]}",
+            "oncheck -cc >/dev/null; echo exit code: $?",
+            "oncheck -ce; echo exit code: $?"
+          ]
+        },
+        {
+          "title": "Step 2 • Check data and indexes",
+          "tag": "oncheck -cD / -cI",
+          "explanation": "<code>-cD</code> checks the <strong>data pages</strong> of a table and <code>-cI</code> its <strong>indexes</strong>. Give <code>database:table</code> for one table, or only the database name to check every table in it (slow on big databases; run it off-peak). Silent output means no problem was found.",
+          "commands": [
+            "oncheck -cD stores_demo:customer; echo exit code: $?",
+            "oncheck -cI stores_demo:customer; echo exit code: $?"
+          ]
+        },
+        {
+          "title": "Step 3 • Where to look when something is wrong",
+          "tag": "onstat -m / oncheck -pe",
+          "explanation": "A failed check or a corrupted page is also written to the <strong>message log</strong>, so look there first. <code>oncheck -pe</code> lists every extent of a dbspace and shows which table owns it. A typical routine: run <code>-cr</code>, <code>-cc</code> and <code>-ce</code> regularly, check the important databases with <code>-cD</code> and <code>-cI</code> (for example before a backup, Labs 9 and 10), and investigate any non-zero exit code before continuing.",
+          "commands": [
+            "onstat -m | grep -iE 'assert|corrupt|oncheck|error' | tail -5",
+            "oncheck -pe | grep -E 'Chunk Pathname|customer'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n6",
+      "tabTitle": "7: Logs & Checkpoints",
+      "title": "Lab 7: Logical log, physical log and checkpoints",
+      "description": "Transactions are written to the <strong>logical logs</strong>; the <strong>physical log</strong> holds 'before images' of pages. A <strong>checkpoint</strong> flushes modified pages to disk, after which all data on disk is consistent.",
+      "steps": [
+        {
+          "title": "Step 1 • Logical logs",
+          "tag": "onstat -l",
+          "explanation": "Flags: <strong>U</strong> used, <strong>B</strong> backed up, <strong>C</strong> current, <strong>L</strong> contains the last checkpoint.",
+          "commands": [
+            "onstat -l"
+          ]
+        },
+        {
+          "title": "Step 2 • Force a checkpoint",
+          "tag": "onmode -c",
+          "explanation": "<code>onmode -c</code> forces a checkpoint; the message log records it.",
+          "commands": [
+            "onmode -c",
+            "onstat -m | grep -i checkpoint | tail -3"
+          ]
+        },
+        {
+          "title": "Step 3 • Generate log activity",
+          "tag": "dbaccessdemo",
+          "explanation": "Compare <code>onstat -l</code> <strong>before</strong> and <strong>after</strong> repeated logged activity. Recreating the demo database writes to the logical log; it is run <strong>5 times</strong> in a loop (about 10-15 seconds) and its screen output is sent to <code>/dev/null</code>, so only the two <code>onstat -l</code> listings are shown. Watch the <em>used</em> column and how <strong>C</strong> (current log) and <strong>L</strong> (log with the last checkpoint) move on to later logs. Full logs show <strong>B</strong> (backed up) here because the log backup device <code>LTAPEDEV</code> is <code>/dev/null</code>; with a real device they are flagged only after a log backup (Lab 7).",
+          "commands": [
+            "onstat -l",
+            "for i in 1 2 3 4 5; do echo n | dbaccessdemo stores_demo -log -nots > /dev/null 2>&1; done",
+            "onstat -l"
+          ]
+        },
+        {
+          "title": "Step 4 • Log configuration",
+          "tag": "onstat -g cfg",
+          "explanation": "Number and size of the logical logs and the size of the physical log are configuration parameters.",
+          "commands": [
+            "onstat -g cfg LOGFILES",
+            "onstat -g cfg LOGSIZE",
+            "onstat -g cfg PHYSFILE"
+          ]
+        },
+        {
+          "title": "Step 5 • A correct shutdown",
+          "tag": "onmode",
+          "explanation": "A correct shutdown (<code>onmode -ky</code>) performs an implicit checkpoint. Fast recovery still runs on every start-up, but after a correct shutdown it has almost nothing to do: <em>Physical Recovery</em> restores only a few pages and <em>Logical Recovery</em> finds <em>0 Committed, 0 Rolled Back, 0 Open</em> transactions. The last lines of the message log do not show this - the recovery entries are written earlier during start-up, so <code>grep</code> the message log file (<code>online.log</code>, its path is the <code>MSGPATH</code> parameter) for them.",
+          "commands": [
+            "onmode -ky",
+            "oninit",
+            "onstat -",
+            "grep -E 'Recovery|On-Line Mode' $(onstat -c | awk '/^MSGPATH/{print $2}') | tail -8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n7",
+      "tabTitle": "8: Managing Logs",
+      "title": "Lab 8: Managing logical and physical logs",
+      "description": "Add and drop logical logs, switch the current log, look inside a log and resize and move the <strong>physical log</strong>. Sizes are in <strong>KB</strong>. The lab restores the original layout.",
+      "steps": [
+        {
+          "title": "Step 1 • Read the log list",
+          "tag": "onstat -l",
+          "explanation": "The flags column shows the state of every logical log: <strong>U</strong> used, <strong>F</strong> free, <strong>A</strong> newly added; <strong>B</strong> backed up; <strong>C</strong> current log; <strong>L</strong> contains the last checkpoint. A log can only be reused when it has been backed up.",
+          "commands": [
+            "onstat -l | sed -n '/^address/,$p'"
+          ]
+        },
+        {
+          "title": "Step 2 • Add a logical log",
+          "tag": "onparams -a",
+          "explanation": "<code>onparams -a -d &lt;dbspace&gt; -s &lt;size KB&gt;</code> adds one log file. It appears with flag <strong>A</strong> and is not used until a level 0 backup has been taken.",
+          "commands": [
+            "onparams -a -d rootdbs -s 2000",
+            "onstat -l | sed -n '/^address/,$p'"
+          ]
+        },
+        {
+          "title": "Step 3 • Drop a logical log",
+          "tag": "onparams -d",
+          "explanation": "<code>onparams -d -l &lt;number&gt; -y</code> drops a log that is not current and not needed. The command below picks the number of the log flagged <strong>A</strong>.",
+          "commands": [
+            "onparams -d -l $(onstat -l | awk 'substr($3,1,1)==\"A\" {print $2; exit}') -y",
+            "onstat -l | sed -n '/^address/,$p'"
+          ]
+        },
+        {
+          "title": "Step 4 • Switch the log and look inside",
+          "tag": "onmode -l / onlog",
+          "explanation": "<code>onmode -l</code> closes the current log and moves to the next one; <code>onmode -c</code> forces a checkpoint. <code>onlog -n &lt;uniqid&gt;</code> prints the records of one log (here the current one).",
+          "commands": [
+            "onmode -l",
+            "onmode -c",
+            "onstat -l | sed -n '/^address/,$p'",
+            "onlog -n $(onstat -l | awk 'substr($3,5,1)==\"C\" {print $4; exit}') | head -20"
+          ]
+        },
+        {
+          "title": "Step 5 • Physical log: look and resize",
+          "tag": "onparams -p",
+          "explanation": "The physical log keeps before-images for fast recovery. In rootdbs it competes with the data for space, so on a real system it is moved out. <code>onparams -p -s &lt;size KB&gt; -d &lt;dbspace&gt; -y</code> resizes it and/or moves it to another dbspace. The server asks for a new level 0 backup afterwards. <strong>phybegin</strong> shows <em>chunk:page</em> where the log starts, <strong>physize</strong> its size in pages (2 KB here). The last two commands put the original 50000 KB back. The next two steps show two ways to put the log into its own space.",
+          "commands": [
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'",
+            "onparams -p -s 60000 -d rootdbs -y",
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'",
+            "onparams -p -s 50000 -d rootdbs -y",
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'"
+          ]
+        },
+        {
+          "title": "Step 6 • Option (a): move it to a normal dbspace",
+          "tag": "onspaces -c -d / onparams -p -d",
+          "explanation": "<strong>(a)</strong> Create an ordinary dbspace and then tell <code>onparams -p</code> to put the physical log there. The new dbspace is a <strong>normal</strong> dbspace (see <code>onstat -d</code>: flags <code>N BA</code>), so the <strong>rest of it stays usable</strong> for tables and indexes: here the physical log takes 60000 KB of a 120000 KB dbspace (<code>phybegin</code> now starts in chunk 2) and the remaining chunk space is free (the <code>free</code> column). Advantages: the free space can be used for data, the size is chosen explicitly with <code>-s</code> and can be changed later with the same command. Disadvantage: nothing prevents data from filling the dbspace, and a physical log that needs to grow is limited by the free contiguous space left there. The old log space in rootdbs is released.",
+          "commands": [
+            "touch /opt/ibm/data/spaces/plogdbs && chmod 660 /opt/ibm/data/spaces/plogdbs",
+            "onspaces -c -d plogdbs -p /opt/ibm/data/spaces/plogdbs -o 0 -s 120000",
+            "onparams -p -s 60000 -d plogdbs -y",
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'",
+            "onstat -d | grep -E 'plogdbs|active'",
+            "onparams -p -s 50000 -d rootdbs -y",
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'",
+            "onspaces -d plogdbs -y",
+            "rm -f /opt/ibm/data/spaces/plogdbs"
+          ]
+        },
+        {
+          "title": "Step 7 • Option (b): a dedicated physical log dbspace",
+          "tag": "onspaces -c -P",
+          "explanation": "<strong>(b)</strong> <code>onspaces -c -P &lt;name&gt; -p &lt;path&gt; -o &lt;offset&gt; -s &lt;size KB&gt;</code> creates a <strong>PLOGspace</strong>, a dbspace that can hold <strong>only the physical log</strong> (flags <code>P BA</code> in <code>onstat -d</code>, no tables or indexes). Creating it does everything in one command: the physical log is <strong>moved there automatically</strong> and takes <strong>the whole space</strong> (<code>PHYSFILE</code> in the onconfig changes to almost all of the 60000 KB; the physical log is slightly smaller than the dbspace because of the reserved pages). Advantages: the log cannot be crowded out by data, the dbspace can be put on the fastest disk, and it is obvious what the space is for. Disadvantages: its size is the size of the dbspace (to resize, extend the chunk or add one, or create a new PLOGspace), and the space cannot be used for anything else. You cannot drop a PLOGspace while the physical log is in it: first move the log back (or to another dbspace) with <code>onparams -p</code>, then drop it; the first <code>onspaces -d</code> below therefore fails with <em>DBspace is not empty</em> on purpose. Both options need a level 0 backup afterwards (Labs 9 and 10).",
+          "commands": [
+            "touch /opt/ibm/data/spaces/plogdbs && chmod 660 /opt/ibm/data/spaces/plogdbs",
+            "onspaces -c -P plogdbs -p /opt/ibm/data/spaces/plogdbs -o 0 -s 60000",
+            "onstat -d | grep -E 'plogdbs|flags|active'",
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'",
+            "onstat -c | grep ^PHYSFILE",
+            "onspaces -d plogdbs -y",
+            "onparams -p -s 50000 -d rootdbs -y",
+            "onstat -l | sed -n '/^Physical Logging/,/^Logical Logging/p'",
+            "onspaces -d plogdbs -y",
+            "rm -f /opt/ibm/data/spaces/plogdbs",
+            "onstat -c | grep ^PHYSFILE"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n8",
+      "tabTitle": "9: Backup with ontape",
+      "title": "Lab 9: Backup with ontape",
+      "description": "<strong>ontape</strong> writes a physical backup of the dbspaces (TAPEDEV) and a logical backup of the transaction logs (LTAPEDEV) to a <strong>directory</strong> (one file per backup and per log), a tape or STDIO. Restores of ontape and onbar backups are not interchangeable.",
+      "steps": [
+        {
+          "title": "Step 1 • Backup devices",
+          "tag": "onmode -wf",
+          "explanation": "Create only a <strong>directory</strong>; no files are needed. When <strong>TAPEDEV</strong> and <strong>LTAPEDEV</strong> point to a directory, <code>ontape</code> creates the backup files in it by itself and names them <code>&lt;hostname&gt;_&lt;servernum&gt;_L&lt;level&gt;</code> (for example <code>informix-db_0_L0</code>, <code>_L1</code>, <code>_L2</code>) for the physical backups and <code>&lt;hostname&gt;_&lt;servernum&gt;_Log&lt;nnnnnnnnnn&gt;</code> for every logical log. <code>onmode -wf</code> changes these dynamically tunable parameters in the ONCONFIG file without a restart.",
+          "commands": [
+            "mkdir -p /opt/ibm/data/backup/ontape",
+            "onmode -wf TAPEDEV=/opt/ibm/data/backup/ontape",
+            "onmode -wf LTAPEDEV=/opt/ibm/data/backup/ontape",
+            "onstat -g cfg TAPEDEV",
+            "onstat -g cfg LTAPEDEV"
+          ]
+        },
+        {
+          "title": "Step 2 • Physical backup (level 0)",
+          "tag": "ontape -s",
+          "explanation": "<code>ontape -s -L 0</code> backs up all dbspaces into the TAPEDEV directory as one file <code>&lt;hostname&gt;_&lt;servernum&gt;_L0</code>. It waits for the 'mount tape' prompt; <code>echo</code> supplies the Return. The listing shows the new file.",
+          "commands": [
+            "echo | ontape -s -L 0",
+            "ls -l /opt/ibm/data/backup/ontape"
+          ]
+        },
+        {
+          "title": "Step 3 • Logical backup",
+          "tag": "ontape -a",
+          "explanation": "<code>ontape -a</code> backs up all full logical logs into the LTAPEDEV directory, one file <code>&lt;hostname&gt;_&lt;servernum&gt;_Log&lt;nnnnnnnnnn&gt;</code> per log. It then asks whether to back up the <strong>current</strong> logical log as well (this switches to the next log); <code>echo y</code> answers yes. The backed up logs are flagged <strong>B</strong> in <code>onstat -l</code>.",
+          "commands": [
+            "onmode -l",
+            "echo y | ontape -a",
+            "ls -l /opt/ibm/data/backup/ontape",
+            "onstat -l"
+          ]
+        },
+        {
+          "title": "Step 4 • Backup file names: IFX_ONTAPE_FILE_PREFIX",
+          "tag": "IFX_ONTAPE_FILE_PREFIX",
+          "explanation": "When TAPEDEV and LTAPEDEV specify <strong>directories</strong>, the environment variable <code>IFX_ONTAPE_FILE_PREFIX</code> sets a <strong>prefix</strong> that replaces the <code>hostname_servernum</code> part of the file names. Without it the names are <code>hostname_servernum_L<em>n</em></code> for the levels and <code>hostname_servernum_Log<em>nnnnnnnnnn</em></code> for the log files. With <code>IFX_ONTAPE_FILE_PREFIX=My_Backup</code> you get <code>My_Backup_L0</code>, <code>My_Backup_L1</code>, <code>My_Backup_L2</code>, <code>My_Backup_Log0000000001</code>, <code>My_Backup_Log0000000002</code> and so on. This is useful when several servers or several backup runs share one directory, or when the names must follow a naming convention. The variable is read by the <strong>ontape</strong> process, so it is set in the shell that starts <code>ontape</code> (<code>export</code> in bash, <code>setenv</code> in csh); here it is exported for the following commands and removed again with <code>unset</code>; the last backup then uses the default names again. The level 1 backup is an <em>incremental</em> backup: it contains only what changed since the last level 0 and is much smaller. Compare the files in the listing: <code>My_Backup_L0</code> is the whole instance, <code>My_Backup_L1</code> only a few changes. Remember that a restore must use the same prefix, so keep the value with your backup procedure.",
+          "commands": [
+            "export IFX_ONTAPE_FILE_PREFIX=My_Backup",
+            "echo | ontape -s -L 0",
+            "echo | ontape -s -L 1",
+            "onmode -l; echo y | ontape -a",
+            "ls -l /opt/ibm/data/backup/ontape",
+            "unset IFX_ONTAPE_FILE_PREFIX",
+            "onmode -l; echo y | ontape -a",
+            "ls -l /opt/ibm/data/backup/ontape"
+          ]
+        },
+        {
+          "title": "Step 5 • Automatic backup of logical logs: ALARMPROGRAM",
+          "tag": "ALARMPROGRAM / ontape -a -d",
+          "explanation": "A logical log that is full but not backed up cannot be reused. When all logs are full and not backed up, the server <strong>blocks</strong> all transactions. So the log backup must be automatic. Each time a logical log is completed the server raises the <strong>event alarm class 23</strong> (<em>Logical Log nn Complete</em>) and runs the program named in <strong>ALARMPROGRAM</strong> with the arguments <code>$1</code> severity, <code>$2</code> class, <code>$3</code> message, <code>$4</code> additional text. That program can start the backup. <strong>What ALARMPROGRAM does by default:</strong> the value in this onconfig is <code>$INFORMIXDIR/etc/alarmprogram.sh</code>, the default of the parameter itself is <code>no_log.sh</code> (does nothing). The shipped <code>alarmprogram.sh</code> reacts to class 23 only when its variable <code>BACKUPLOGS=Y</code> (it is <strong>N</strong> in the file) and then runs <code>BACKUP_CMD</code>, which is <code>onbar -b -l</code>; <code>log_full.sh</code> works the same way. Both are written for <strong>onbar</strong>, so for <strong>ontape</strong> you either edit the <code>BACKUP_CMD</code> in a copy of the script, or, as here, write your own tiny program. <strong>Our program</strong> runs <code>ontape -a -d</code> for class 23. <code>-a</code> backs up all full logical logs; <code>-d</code> is the <strong>non-interactive</strong> mode for a backup to a <em>directory</em>: no tape prompt and the question about the current log is answered with <strong>n</strong>, so no <code>echo</code> is needed (this is why it can run from a script, without a terminal). The program must end quickly with exit code 0; its output goes to a file because there is no terminal. <strong>Dynamic:</strong> <code>onmode -wf ALARMPROGRAM=...</code> takes effect at once, without a restart; give a <strong>full path</strong> (the shell expands <code>$INFORMIXDIR</code>; a literal <code>$INFORMIXDIR</code> in the command is refused as invalid). <strong>Watch out:</strong> all the logs must be backed up to a directory with enough space, and the alarm program runs as user informix. Switch the log with <code>onmode -l</code> and a new file appears in the backup directory (the alarm program runs a moment after the switch, so if the new file does not show in the listing yet, repeat it). The last commands put the original ALARMPROGRAM back and remove the script.",
+          "commands": [
+            "onstat -g cfg ALARMPROGRAM",
+            "mkdir -p /opt/ibm/data/scripts",
+            "(echo '#!/bin/sh'; echo '[ \"$2\" = \"23\" ] && ontape -a -d >> /opt/ibm/data/scripts/log_backup.out 2>&1'; echo 'exit 0') > /opt/ibm/data/scripts/log_backup.sh && chmod 755 /opt/ibm/data/scripts/log_backup.sh && cat /opt/ibm/data/scripts/log_backup.sh",
+            "onmode -wf ALARMPROGRAM=/opt/ibm/data/scripts/log_backup.sh",
+            "ls /opt/ibm/data/backup/ontape | wc -l",
+            "onmode -l",
+            "ls -lt /opt/ibm/data/backup/ontape | head -4",
+            "cat /opt/ibm/data/scripts/log_backup.out",
+            "onstat -l | sed -n '/^address/,$p'",
+            "onmode -wf ALARMPROGRAM=$INFORMIXDIR/etc/alarmprogram.sh",
+            "rm -rf /opt/ibm/data/scripts",
+            "onstat -g cfg ALARMPROGRAM"
+          ]
+        },
+        {
+          "title": "Step 6 • Clean up",
+          "tag": "rm / onmode -wf",
+          "explanation": "Remove the backup files and the directory, and point <strong>TAPEDEV</strong> and <strong>LTAPEDEV</strong> back to <code>/dev/null</code>, so that the configuration no longer refers to a directory that does not exist. With <code>/dev/null</code> as the logical log device no log backup is written. <strong>Be careful:</strong> deleting the files deletes the only backup made in this lab; do it only on a test instance, and never on a system that relies on these backups.",
+          "commands": [
+            "rm -f /opt/ibm/data/backup/ontape/*",
+            "rmdir /opt/ibm/data/backup/ontape",
+            "onmode -wf TAPEDEV=/dev/null",
+            "onmode -wf LTAPEDEV=/dev/null",
+            "onstat -g cfg TAPEDEV",
+            "onstat -g cfg LTAPEDEV",
+            "ls -l /opt/ibm/data/backup"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n9",
+      "tabTitle": "10: onbar & PSM",
+      "title": "Lab 10: Backup with onbar and the Informix Primary Storage Manager (PSM)",
+      "description": "<strong>onbar</strong> backs up and restores through a storage manager over the XBSA interface. The <strong>Informix Primary Storage Manager (PSM)</strong> is the storage manager that ships with the server and is the default (<code>BAR_BSALIB_PATH</code> points to <code>libbsapsm.so</code>). Backups of ontape and onbar are not compatible with each other.",
+      "steps": [
+        {
+          "title": "Step 1 • BAR and PSM configuration",
+          "tag": "onstat -g cfg",
+          "explanation": "The BAR_* and PSM_* parameters are already set. <code>BAR_BSALIB_PATH</code> is the XBSA library of the storage manager (here the PSM library), <code>PSM_CATALOG_PATH</code> is where the PSM catalog lives, and <code>PSM_DBS_POOL</code> / <code>PSM_LOG_POOL</code> name the pools used for storage-space and logical-log backups.",
+          "commands": [
+            "onstat -g cfg | grep -E '^(BAR_BSALIB_PATH|BAR_ACT_LOG|PSM_CATALOG_PATH|PSM_DBS_POOL|PSM_LOG_POOL)'"
+          ]
+        },
+        {
+          "title": "Step 2 • Pools and devices",
+          "tag": "onpsm",
+          "explanation": "<code>onpsm</code> manages the PSM. The first call creates the catalog automatically. A <strong>pool</strong> groups devices (DBSPOOL for storage spaces, LOGPOOL for logical logs); a <strong>device</strong> is a directory (FILE), STDIO or cloud target with a priority.",
+          "commands": [
+            "onpsm -P list",
+            "onpsm -D list"
+          ]
+        },
+        {
+          "title": "Step 3 • Add your own devices",
+          "tag": "onpsm -D add",
+          "explanation": "Add one directory per pool with priority HIGH (priority is a word: HIGHEST, HIGH, LOW or READ-ONLY, not a number). Higher-priority devices are used first.",
+          "commands": [
+            "mkdir -p /opt/ibm/data/psm/dbs /opt/ibm/data/psm/logs",
+            "onpsm -D add /opt/ibm/data/psm/dbs -g DBSPOOL -p HIGH -t FILE",
+            "onpsm -D add /opt/ibm/data/psm/logs -g LOGPOOL -p HIGH -t FILE",
+            "onpsm -D list"
+          ]
+        },
+        {
+          "title": "Step 4 • Whole-system backup",
+          "tag": "onbar -b -w",
+          "explanation": "<code>onbar -b -w</code> makes a <strong>whole-system backup</strong>: all storage spaces (level 0) in one consistent operation, plus the critical files (ixbar, oncfg, onconfig, sqlhosts), through the PSM. It is self-contained: the backup is consistent as it is, so you can restore it <em>without</em> restoring any logical logs. That is why a whole-system backup is allowed even when <code>LTAPEDEV</code> is <code>/dev/null</code> (the server then dismisses the logical logs). Everything is stored as <strong>objects</strong> in the catalog.",
+          "commands": [
+            "onbar -b -w",
+            "onpsm -O list"
+          ]
+        },
+        {
+          "title": "Step 5 • Whole backup vs. \"normal\" backup",
+          "tag": "onbar -b",
+          "explanation": "<strong>Whole</strong> (<code>onbar -b -w</code>): all spaces at one point in time, consistent by itself, no logical logs needed to restore it. <strong>Normal</strong> (non-whole) backup: <code>onbar -b</code> (all spaces, one after another), <code>onbar -b &lt;space&gt;</code> or <code>-L 1/2</code> incrementals. The spaces are backed up at <em>different</em> times, so the backup is <strong>not consistent on its own</strong>: to restore it the server must <strong>replay the logical logs</strong> written during and after the backup. <strong>Consequence: if the backup is not whole, <code>LTAPEDEV</code> must not be <code>/dev/null</code>.</strong> With <code>/dev/null</code> the logical logs are dismissed and lost, so the server refuses the backup: <em>(-43338) Non whole-system backups are not allowed if the database server is dismissing logical logs</em>, exit code 156. Log backup <code>onbar -b -l</code> is refused as well (<em>Log backup to device '/dev/null' not allowed</em>, exit code 131). The error is written to the activity log, not to the screen. (After Lab 9 both TAPEDEV and LTAPEDEV are <code>/dev/null</code>.)",
+          "commands": [
+            "onstat -g cfg LTAPEDEV",
+            "onbar -b -L 0 rootdbs; echo exit code: $?",
+            "grep -E 'onbar_d -b|-4333|Log backup to device' $INFORMIXDIR/tmp/bar_act.log | tail -4",
+            "onbar -b -l; echo exit code: $?",
+            "grep -E 'onbar_d -b|-4333|Log backup to device' $INFORMIXDIR/tmp/bar_act.log | tail -4"
+          ]
+        },
+        {
+          "title": "Step 6 • Set LTAPEDEV and take a normal backup",
+          "tag": "onmode -wf LTAPEDEV",
+          "explanation": "Point <code>LTAPEDEV</code> to a real directory (it is changed without a restart). With <code>onbar</code> the logs themselves go through the storage manager (the PSM LOGPOOL devices from Step 3), so the directory only has to exist and be <em>not</em> <code>/dev/null</code>. Now the non-whole backup works. The backup of <strong>rootdbs</strong> (<code>/informix/rootdbs/0</code>), the logical log and the critical files appear as new objects at the end of the catalog. The log backup in Step 7 needs this real LTAPEDEV as well. Keep this setting for the log backup in the next step; the clean-up at the end puts <code>/dev/null</code> back. <strong>Rule of thumb:</strong> <code>LTAPEDEV=/dev/null</code> only together with whole-system backups and only if you accept that you can restore just to the time of the backup; for every other strategy (level 1/2, single spaces, point-in-time restore) set a real log device and back up the logs regularly.",
+          "commands": [
+            "mkdir -p /opt/ibm/data/ltape",
+            "onmode -wf LTAPEDEV=/opt/ibm/data/ltape",
+            "onstat -g cfg LTAPEDEV",
+            "onbar -b -L 0 rootdbs; echo exit code: $?",
+            "onpsm -O list | tail -8"
+          ]
+        },
+        {
+          "title": "Step 7 • Logical-log backup",
+          "tag": "onbar -b -l",
+          "explanation": "Generate log activity, then back up the full logical logs with <code>onbar -b -l</code>. They appear as new objects (named <code>/informix/0/&lt;log number&gt;</code>), and the log is flagged <strong>B</strong> in <code>onstat -l</code>.",
+          "commands": [
+            "for i in 1 2 3; do echo n | dbaccessdemo stores_demo -log -nots > /dev/null 2>&1; done",
+            "onbar -b -l",
+            "onpsm -O list",
+            "onstat -l"
+          ]
+        },
+        {
+          "title": "Step 8 • Verify the backup",
+          "tag": "onbar -v",
+          "explanation": "<code>onbar -v -w</code> verifies the consistency of the whole-system backup without restoring it.",
+          "commands": [
+            "onbar -v -w"
+          ]
+        },
+        {
+          "title": "Step 9 • Activity log and object details",
+          "tag": "bar_act.log",
+          "explanation": "The BAR activity log records every backup, storage-manager session and error; when a backup fails, look here first. <code>onpsm -O detail</code> shows an object including its physical location.",
+          "commands": [
+            "tail -15 $INFORMIXDIR/tmp/bar_act.log",
+            "onpsm -O detail -o 1"
+          ]
+        },
+        {
+          "title": "Step 10 • PSM catalog",
+          "tag": "onpsm -C",
+          "explanation": "The PSM catalog is itself critical: without it the backups cannot be found. <code>onpsm -C check</code> checks it, <code>onpsm -C detail</code> summarises it, and <code>onpsm -C backup</code> saves it to a JSON file.",
+          "commands": [
+            "onpsm -C check",
+            "onpsm -C detail"
+          ]
+        },
+        {
+          "title": "Step 11 • Clean up: LTAPEDEV",
+          "tag": "onmode -wf LTAPEDEV",
+          "explanation": "Put <code>LTAPEDEV</code> back to <code>/dev/null</code> and remove the directory used in Step 6. The PSM itself is cleaned up in the next step. Remember that with <code>/dev/null</code> only whole-system backups (<code>onbar -b -w</code>) are possible.",
+          "commands": [
+            "onmode -wf LTAPEDEV=/dev/null",
+            "rmdir /opt/ibm/data/ltape",
+            "onstat -g cfg LTAPEDEV"
+          ]
+        },
+        {
+          "title": "Step 12 • Clean up: Primary Storage Manager",
+          "tag": "onpsm -O del / -D del",
+          "explanation": "Remove what this lab put into the PSM, in this order. <strong>1.</strong> <code>onpsm -O del -o &lt;id&gt; -y</code> deletes an object <em>from the catalog and from disk</em>; it takes one object id per call, so the loop deletes every object listed by <code>onpsm -O list</code>. Delete the objects <em>before</em> the devices: if a device is removed first, its files stay on disk and the catalog still lists the objects. <strong>2.</strong> <code>onpsm -D del &lt;path&gt; -g &lt;pool&gt; -y</code> removes our two devices from their pools (the default devices in <code>$INFORMIXDIR/backups</code> stay). <strong>3.</strong> The now empty directories are removed with <code>rm -rf</code>. <strong>4.</strong> <code>onpsm -C check</code> confirms that the catalog is consistent. <strong>Be careful:</strong> this deletes <em>all</em> backups known to the PSM, including backups from before this lab; on a real system keep them, or expire old ones with <code>onsmsync</code> instead. After the cleanup there is no backup of the instance, so take a new one before you rely on it.",
+          "commands": [
+            "for i in $(onpsm -O list | awk '$1 ~ /^[0-9]+$/ {print $1}'); do onpsm -O del -o $i -y > /dev/null 2>&1; done",
+            "onpsm -O list",
+            "onpsm -D del /opt/ibm/data/psm/dbs -g DBSPOOL -y",
+            "onpsm -D del /opt/ibm/data/psm/logs -g LOGPOOL -y",
+            "rm -rf /opt/ibm/data/psm",
+            "onpsm -D list",
+            "onpsm -C check"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n10",
+      "tabTitle": "11: Sessions & Locks",
+      "title": "Lab 11: Sessions, locks and killing a session",
+      "description": "Find out who is connected, what a session holds, who blocks whom, and how to end a blocking session. Needs the <strong>stores_demo</strong> database from Lab 5. Background sessions are started with <code>&amp;</code> in the same terminal.",
+      "steps": [
+        {
+          "title": "Step 1 • Who is connected",
+          "tag": "onstat -u / -g ses",
+          "explanation": "<code>onstat -u</code> lists user threads (the <em>locks</em> column counts held locks); <code>onstat -g ses</code> lists sessions with their memory use. Session id 0-40 are internal threads.",
+          "commands": [
+            "onstat -u | head -14",
+            "onstat -g ses | head -14"
+          ]
+        },
+        {
+          "title": "Step 2 • Create a lock",
+          "tag": "BEGIN WORK; UPDATE",
+          "explanation": "This starts a session that updates a row in an open transaction and keeps it for 90 seconds, so the row stays locked. <code>onstat -k</code> shows the locks: the exclusive (X) lock on the row of <strong>customer</strong>.",
+          "commands": [
+            "(echo \"BEGIN WORK; UPDATE customer SET fname=fname WHERE customer_num=101;\"; sleep 90) | dbaccess stores_demo - >/dev/null 2>&1 & sleep 3",
+            "onstat -k | grep customer"
+          ]
+        },
+        {
+          "title": "Step 3 • Meet the lock",
+          "tag": "SET LOCK MODE",
+          "explanation": "By default a session gets an error if it meets a lock. <code>SET LOCK MODE TO NOT WAIT</code> fails at once (error -244 / ISAM -107, <em>record is locked</em>); <code>WAIT n</code> waits n seconds, then fails with ISAM -154 (<em>lock timeout expired</em>). <code>finderr</code> explains an error code. These two UPDATEs are expected to end with an error.",
+          "commands": [
+            "echo \"SET LOCK MODE TO NOT WAIT; UPDATE customer SET fname=fname WHERE customer_num=101;\" | dbaccess stores_demo -",
+            "echo \"SET LOCK MODE TO WAIT 3; UPDATE customer SET fname=fname WHERE customer_num=101;\" | dbaccess stores_demo -",
+            "finderr 107",
+            "finderr 154"
+          ]
+        },
+        {
+          "title": "Step 4 • Who blocks whom",
+          "tag": "syslocks",
+          "explanation": "A third session now waits for the lock (up to 100 seconds). In <strong>sysmaster</strong>, <code>syslocks</code> shows <em>owner</em> (the holder's session id) and <em>waiter</em> (the blocked session id). The holder is stored in the shell variable <code>HOLDER</code>.",
+          "commands": [
+            "echo \"SET LOCK MODE TO WAIT 100; UPDATE customer SET fname=fname WHERE customer_num=101;\" | dbaccess stores_demo - >/dev/null 2>&1 & sleep 3",
+            "echo \"SELECT owner AS holder_sid, waiter AS waiting_sid, tabname, type FROM syslocks WHERE dbsname = 'stores_demo' AND tabname = 'customer' AND waiter > 0;\" | dbaccess sysmaster -",
+            "HOLDER=$(echo \"SELECT FIRST 1 owner FROM syslocks WHERE dbsname = 'stores_demo' AND tabname = 'customer' AND waiter > 0;\" | dbaccess sysmaster - 2>/dev/null | awk '/^ *[0-9]+ *$/{print $1}'); echo HOLDER=$HOLDER",
+            "onstat -g ses $HOLDER"
+          ]
+        },
+        {
+          "title": "Step 5 • End the blocking session",
+          "tag": "onmode -z",
+          "explanation": "<code>onmode -z &lt;sid&gt;</code> terminates a session and rolls back its transaction. The waiting session then gets its lock and finishes. The terminated session is listed at the end of <code>onstat -g ses</code>.",
+          "commands": [
+            "onmode -z $HOLDER",
+            "echo \"SELECT COUNT(*) AS locks_left FROM syslocks WHERE dbsname = 'stores_demo' AND tabname = 'customer';\" | dbaccess sysmaster -",
+            "onstat -g ses | sed -n '/Last 20/,$p' | head -8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n11",
+      "tabTitle": "12: Users & Privileges",
+      "title": "Lab 12: Users, privileges and roles",
+      "description": "<strong>Authentication</strong> verifies who the user is; <strong>privileges</strong> decide what he may do. By default a local connection is authenticated by the <strong>operating system</strong>: the user name and password go to the OS, so the user needs an OS account on the host and the DBSA grants him access to the database. On UNIX and Linux other mechanisms can replace this. <strong>PAM</strong> (Pluggable Authentication Modules) lets a self-defined module authenticate local and remote users without changing the application; remote clients are trusted through <code>hosts.equiv</code> / <code>REMOTE_SERVER_CFG</code> and <code>.rhosts</code> / <code>REMOTE_USERS_CFG</code>. <strong>Internal users</strong> connect without an OS login on the host. A <em>mapped user</em> gets a password checked outside the server (PAM, Kerberos SSO) and borrows the properties (UID, group, home) of an OS <em>surrogate</em> listed in <code>/etc/informix/allowed.surrogates</code>. An <em>internally authenticated user</em> has a hashed password stored inside the server. Both are created with <code>CREATE USER</code> by the DBSA. The database itself stores only <strong>privileges</strong>: database level (CONNECT, RESOURCE, DBA), table and column level, and roles. Needs <strong>stores_demo</strong>. The lab creates the internally authenticated users <strong>labuser</strong> and <strong>labreader</strong> with <code>CREATE USER</code> and tries their privileges by connecting as them (password <em>labpass1</em>).",
+      "steps": [
+        {
+          "title": "Step 1 • Who has access now",
+          "tag": "sysusers",
+          "explanation": "<code>usertype</code>: <strong>D</strong> DBA, <strong>R</strong> RESOURCE, <strong>C</strong> CONNECT, <strong>G</strong> role. <strong>public</strong> stands for everybody.",
+          "commands": [
+            "echo \"SELECT username, usertype FROM sysusers;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 2 • Create database users",
+          "tag": "CREATE USER",
+          "explanation": "Until now the operating system decided who may log in. <code>CREATE USER</code> (a DBSA statement, run in <strong>sysadmin</strong>) defines <strong>internally authenticated</strong> users: the user and password live in the database server and no OS account is needed. It needs three things. <strong>1.</strong> <code>USERMAPPING</code> must be <strong>BASIC</strong> or <strong>ADMIN</strong> (it is OFF by default; <code>onmode -wf</code> changes it at once). <strong>2.</strong> The user needs <strong>properties</strong> (a UID, group and home) borrowed from an OS <em>surrogate</em>. They come from a <strong>default user</strong>, <code>CREATE DEFAULT USER WITH PROPERTIES USER \"guest\"</code>, and the surrogate must be listed in <code>/etc/informix/allowed.surrogates</code> (<code>user:</code> and <code>group:</code> lines). Without them you get error 26707 <em>not mapped to any properties</em>. <strong>3.</strong> The surrogate file is read at start-up, so <strong>restart the instance</strong> (<code>onmode -ky</code>, <code>oninit</code>) before the first <code>CREATE USER</code>. <code>CREATE USER name WITH PASSWORD \"...\"</code> (6 to 32 bytes) creates an internally authenticated user; <code>ACCOUNT LOCK</code> / <code>ACCOUNT UNLOCK</code> disable and enable the login. A mapped user without a password, <code>CREATE USER name</code>, is authenticated externally (PAM, SSO). Use <code>CONNECT TO ... USER ... USING ...</code> to log in (DB-Access accepts the <code>USING</code> clause only in a <em>file</em>, so the commands write the statements to <code>/tmp/as.sql</code> first); a wrong password gives <em>951</em>, a locked account <em>26702</em>. If <code>onstat -</code> right after <code>oninit</code> does not show On-Line yet, repeat it.",
+          "commands": [
+            "sudo mkdir -p /etc/informix",
+            "(echo 'user:  guest'; echo 'group: guest') | sudo tee /etc/informix/allowed.surrogates",
+            "onmode -wf USERMAPPING=BASIC",
+            "onmode -ky",
+            "oninit",
+            "onstat -",
+            "echo 'CREATE DEFAULT USER WITH PROPERTIES USER \"guest\";' | dbaccess sysadmin -",
+            "echo 'CREATE USER labuser WITH PASSWORD \"labpass1\"; CREATE USER labreader WITH PASSWORD \"labpass1\"; CREATE USER lablocked WITH PASSWORD \"labpass1\" ACCOUNT LOCK;' | dbaccess sysadmin -",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labuser\" USING \"labpass1\"; SELECT USER FROM systables WHERE tabid = 1;' > /tmp/as.sql; dbaccess - /tmp/as.sql",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"lablocked\" USING \"labpass1\"; SELECT USER FROM systables WHERE tabid = 1;' > /tmp/as.sql; dbaccess - /tmp/as.sql"
+          ]
+        },
+        {
+          "title": "Step 3 • Database-level privileges",
+          "tag": "GRANT CONNECT / RESOURCE",
+          "explanation": "CONNECT allows queries on objects the user has been given access to; RESOURCE also allows creating tables. <strong>First close the demo's defaults:</strong> the demo database gives <strong>PUBLIC</strong> (everybody) RESOURCE and rights on its tables, which would hide every grant below. Revoking them and granting only CONNECT to PUBLIC shows what a user really has. In <code>sysusers</code>: <strong>R</strong> RESOURCE, <strong>C</strong> CONNECT.",
+          "commands": [
+            "echo \"REVOKE ALL ON customer FROM public; REVOKE ALL ON orders FROM public; REVOKE RESOURCE FROM public; GRANT CONNECT TO public;\" | dbaccess stores_demo -",
+            "echo \"GRANT CONNECT TO labreader; GRANT RESOURCE TO labuser;\" | dbaccess stores_demo -",
+            "echo \"SELECT username, usertype FROM sysusers;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 4 • Table and column privileges",
+          "tag": "GRANT ON table",
+          "explanation": "Privileges can be given on a whole table or only on columns. <code>systabauth</code> and <code>syscolauth</code> store them (<em>s</em> select, <em>u</em> update, <em>i</em> insert, <em>d</em> delete, <em>x</em> index, <em>a</em> alter, <em>r</em> references; a <em>*</em> marks column-level privileges). Note <code>GRANT SELECT (customer_num, fname, lname)</code> (the key is needed for the <code>WHERE</code> clause of an UPDATE): <code>GRANT SELECT, UPDATE (fname, lname)</code> would give SELECT on the <em>whole</em> table and UPDATE only on the two columns.",
+          "commands": [
+            "echo \"GRANT SELECT ON customer TO labuser; GRANT SELECT (customer_num, fname, lname), UPDATE (fname, lname) ON customer TO labreader;\" | dbaccess stores_demo -",
+            "echo \"SELECT grantor, grantee, tabauth FROM systabauth WHERE tabid = (SELECT tabid FROM systables WHERE tabname = 'customer') AND grantee IN ('labuser', 'labreader', 'public');\" | dbaccess stores_demo -",
+            "echo \"SELECT grantee, colno, colauth FROM syscolauth WHERE tabid = (SELECT tabid FROM systables WHERE tabname = 'customer');\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 5 • Roles",
+          "tag": "CREATE ROLE",
+          "explanation": "A role bundles privileges; users are granted the role instead of each privilege. A role is <strong>not active</strong> until the user runs <code>SET ROLE</code> (or it is the user's default role).",
+          "commands": [
+            "echo \"CREATE ROLE labrole; GRANT SELECT ON orders TO labrole; GRANT labrole TO labuser;\" | dbaccess stores_demo -",
+            "echo \"SELECT * FROM sysroleauth;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 6 • Try it as the users",
+          "tag": "CONNECT TO ... USER",
+          "explanation": "Connect as each user and see which statements the server accepts. <strong>labreader</strong> has only CONNECT plus column privileges: reading <em>fname, lname</em> works, <em>company</em> is not part of the grant, updating <em>lname</em> works, updating <em>company</em> gives <em>273 No UPDATE permission</em> and creating a table gives <em>388 No resource permission</em>. <strong>labuser</strong> has RESOURCE, so he can create (and drop) a table, but he cannot update customer (<em>273</em>), and <em>orders</em> is refused (<em>272</em>) until he runs <code>SET ROLE labrole</code>, which activates the SELECT privilege the role carries.",
+          "commands": [
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labreader\" USING \"labpass1\"; SELECT FIRST 2 fname, lname FROM informix.customer;' > /tmp/as.sql; dbaccess - /tmp/as.sql",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labreader\" USING \"labpass1\"; UPDATE informix.customer SET lname = lname WHERE customer_num = 101;' > /tmp/as.sql; dbaccess - /tmp/as.sql",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labreader\" USING \"labpass1\"; UPDATE informix.customer SET company = company WHERE customer_num = 101;' > /tmp/as.sql; dbaccess - /tmp/as.sql",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labreader\" USING \"labpass1\"; CREATE TABLE labreader_t (id INT);' > /tmp/as.sql; dbaccess - /tmp/as.sql",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labuser\" USING \"labpass1\"; CREATE TABLE labuser_t (id INT); DROP TABLE labuser_t;' > /tmp/as.sql; dbaccess - /tmp/as.sql",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labuser\" USING \"labpass1\"; UPDATE informix.customer SET fname = fname WHERE customer_num = 101;' > /tmp/as.sql; dbaccess - /tmp/as.sql",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labuser\" USING \"labpass1\"; SELECT COUNT(*) FROM informix.orders;' > /tmp/as.sql; dbaccess - /tmp/as.sql",
+            "echo 'CONNECT TO \"stores_demo@informix\" USER \"labuser\" USING \"labpass1\"; SET ROLE labrole; SELECT COUNT(*) FROM informix.orders;' > /tmp/as.sql; dbaccess - /tmp/as.sql"
+          ]
+        },
+        {
+          "title": "Step 7 • Revoke and clean up",
+          "tag": "REVOKE",
+          "explanation": "<code>REVOKE</code> removes what <code>GRANT</code> gave. <code>DROP USER</code> removes the database users and <code>DROP DEFAULT USER</code> the default properties, the demo's original PUBLIC privileges are given back, <code>USERMAPPING</code> goes back to OFF, the surrogate file is removed and the instance is restarted so that the settings are read again. The last command shows the original entries again.",
+          "commands": [
+            "echo \"REVOKE SELECT ON customer FROM labuser; REVOKE RESOURCE FROM labuser;\" | dbaccess stores_demo -",
+            "echo \"REVOKE ALL ON customer FROM labreader; REVOKE CONNECT FROM labuser; REVOKE CONNECT FROM labreader; DROP ROLE labrole;\" | dbaccess stores_demo -",
+            "echo \"DROP USER labuser; DROP USER labreader; DROP USER lablocked; DROP DEFAULT USER;\" | dbaccess sysadmin -",
+            "echo \"GRANT RESOURCE TO public; GRANT SELECT, UPDATE, INSERT, DELETE, INDEX ON customer TO public; GRANT SELECT, UPDATE, INSERT, DELETE, INDEX ON orders TO public;\" | dbaccess stores_demo -",
+            "sudo rm -rf /etc/informix",
+            "onmode -wf USERMAPPING=OFF",
+            "onmode -ky",
+            "oninit",
+            "onstat -",
+            "echo \"SELECT username, usertype FROM sysusers;\" | dbaccess stores_demo -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n12",
+      "tabTitle": "13: Table Maintenance",
+      "title": "Lab 13: Table maintenance - statistics, integrity and space",
+      "description": "Keep the optimizer informed (<strong>UPDATE STATISTICS</strong>, by hand and by the <strong>Auto Update Statistics</strong> tasks), verify structures (<strong>oncheck</strong>) and see how a table uses disk space. Needs <strong>stores_demo</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • What the catalog knows",
+          "tag": "systables",
+          "explanation": "<code>nrows</code> and <code>npused</code> (pages used) are table statistics kept in <strong>systables</strong>.",
+          "commands": [
+            "echo \"SELECT tabname, nrows, npused FROM systables WHERE tabname = 'customer';\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 2 • Update statistics",
+          "tag": "UPDATE STATISTICS",
+          "explanation": "<strong>LOW</strong> refreshes the table and index counts, <strong>MEDIUM</strong> and <strong>HIGH</strong> build column distributions (HIGH reads every row; use it on the leading index columns). Run it after large changes; the scheduler does this automatically every night (Steps 4 and 5).",
+          "commands": [
+            "echo \"UPDATE STATISTICS LOW FOR TABLE customer;\" | dbaccess stores_demo -",
+            "echo \"UPDATE STATISTICS MEDIUM FOR TABLE customer DISTRIBUTIONS ONLY;\" | dbaccess stores_demo -",
+            "echo \"UPDATE STATISTICS HIGH FOR TABLE customer(customer_num);\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 3 • Look at a distribution",
+          "tag": "dbschema -hd",
+          "explanation": "<code>dbschema -hd &lt;table&gt;</code> prints the stored distribution of a column: the value ranges the optimizer uses to estimate row counts.",
+          "commands": [
+            "dbschema -d stores_demo -hd customer | head -40"
+          ]
+        },
+        {
+          "title": "Step 4 • Automatic statistics: the two scheduler tasks",
+          "tag": "Auto Update Statistics",
+          "explanation": "You do not have to run <code>UPDATE STATISTICS</code> by hand for every table: two tasks of the <strong>Scheduler</strong> (Lab 16) do it every night. They work as a pair, with <strong>evaluation</strong> first and <strong>refresh</strong> after it. <strong>Auto Update Statistics Evaluation</strong> (here 01:00 to 01:10) goes through every database and decides <em>which tables need new statistics and how</em>. It does not change any statistics; it only writes the commands it would run into the table <code>sysadmin:aus_command</code>. <strong>Auto Update Statistics Refresh</strong> (here 01:11 to 05:00) then <em>executes</em> those commands, with the PDQ priority from <code>AUS_PDQ</code>, until the list is empty or its time window ends. Splitting the work keeps the short evaluation cheap and lets the expensive part run in the quiet hours. The query shows both tasks: <code>tk_enable</code> is <strong>t</strong> when the task is enabled, <code>tk_frequency</code> is how often it runs, <code>tk_start_time</code> / <code>tk_stop_time</code> are its window, <code>tk_next_execution</code> the next run and <code>tk_total_executions</code> how often it has run so far. A Refresh with 0 executions has not run yet, so its commands are still waiting in <code>aus_command</code>.",
+          "commands": [
+            "echo \"SELECT tk_name, tk_enable, tk_frequency, tk_start_time, tk_stop_time, tk_next_execution, tk_total_executions FROM ph_task WHERE tk_name LIKE 'Auto Update Statistics%';\" | dbaccess sysadmin -",
+            "echo \"SELECT run_task_id, run_time, run_retcode, run_duration FROM ph_run WHERE run_task_id IN (SELECT tk_id FROM ph_task WHERE tk_name LIKE 'Auto Update Statistics%') ORDER BY run_time DESC;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 5 • What the evaluation decides: thresholds and work list",
+          "tag": "ph_threshold / aus_command",
+          "explanation": "The evaluation is controlled by <strong>thresholds</strong> in <code>ph_threshold</code>. <code>AUS_CHANGE</code> (10): rebuild when this <em>percentage of the data changed</em> since the last statistics. <code>AUS_AGE</code> (30): rebuild when the statistics are older than this many <em>days</em>. <code>AUS_SMALL_TABLES</code> (100): tables with fewer rows are <em>always</em> rebuilt, because it is cheap. <code>AUS_AUTO_RULES</code> (1): use the built-in guidelines to choose the mode and the columns. <code>AUS_PDQ</code> (10) belongs to the Refresh task. The result of the evaluation is the <strong>work list</strong> <code>aus_command</code>: <code>aus_cmd_state</code> <strong>P</strong> means <em>pending</em> (waiting for Refresh), <code>aus_cmd_type</code> is the kind of statement (<strong>l</strong> LOW, <strong>M</strong> MEDIUM, <strong>H</strong> HIGH) and <code>aus_cmd_exe</code> is the exact <code>UPDATE STATISTICS</code> statement; <code>aus_cmd_priority</code> orders the commands (the system tables of sysmaster have a much higher number than the demo tables). The table <code>aus_cmd_info</code> has one row per database with the start and end time of its evaluation and the number of tables that need work (<code>aus_ci_need_tables</code>) and that are already done (<code>aus_ci_done_tables</code>, 0 until Refresh has run). Thresholds are ordinary rows, so you change them with <code>UPDATE</code>: a higher <code>AUS_CHANGE</code> means fewer rebuilds. The last commands raise it to 20 and set it back to the default. The two tasks can be switched off the same way with <code>tk_enable</code> (<strong>f</strong> / <strong>t</strong>) in <code>ph_task</code>; do that only if you run <code>UPDATE STATISTICS</code> yourself (for example from a script with your own columns and resolution).",
+          "commands": [
+            "echo \"SELECT task_name, name, value, description FROM ph_threshold WHERE task_name LIKE 'Auto Update Statistics%' ORDER BY task_name, name;\" | dbaccess sysadmin -",
+            "echo \"SELECT aus_cmd_state, aus_cmd_type, COUNT(*) AS commands FROM aus_command GROUP BY 1, 2 ORDER BY 1, 2;\" | dbaccess sysadmin -",
+            "echo \"SELECT aus_cmd_priority, aus_cmd_exe FROM aus_command WHERE aus_cmd_exe LIKE '%stores_demo:%customer%';\" | dbaccess sysadmin -",
+            "echo \"SELECT aus_ci_database, aus_ci_stime, aus_ci_etime, aus_ci_need_tables, aus_ci_done_tables FROM aus_cmd_info;\" | dbaccess sysadmin -",
+            "echo \"UPDATE ph_threshold SET value = 20 WHERE name = 'AUS_CHANGE';\" | dbaccess sysadmin -",
+            "echo \"SELECT name, value FROM ph_threshold WHERE name = 'AUS_CHANGE';\" | dbaccess sysadmin -",
+            "echo \"UPDATE ph_threshold SET value = 10 WHERE name = 'AUS_CHANGE';\" | dbaccess sysadmin -",
+            "echo \"SELECT name, value FROM ph_threshold WHERE name = 'AUS_CHANGE';\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 6 • Check integrity",
+          "tag": "oncheck -cD / -cI",
+          "explanation": "<code>oncheck -cD</code> checks the data pages of a table, <code>-cI</code> its indexes. Silent output means no problem was found. (<code>oncheck -cr</code> and <code>-cc</code> check reserved pages and the catalog.)",
+          "commands": [
+            "oncheck -cD stores_demo:customer",
+            "oncheck -cI stores_demo:customer"
+          ]
+        },
+        {
+          "title": "Step 7 • Table layout and extents",
+          "tag": "oncheck -pt / -pe",
+          "explanation": "<code>oncheck -pt</code> reports extents, page and row counts; <code>oncheck -pe</code> lists every extent in the dbspace, so you can see where a table lives.",
+          "commands": [
+            "oncheck -pt stores_demo:customer | grep -iE 'extents|first extent|next extent|pages allocated|pages used|number of rows'",
+            "oncheck -pe | grep -E 'Chunk Pathname|customer'"
+          ]
+        },
+        {
+          "title": "Step 8 • Table activity",
+          "tag": "onstat -g ppf",
+          "explanation": "Partition profiles count reads, writes, lock waits and sequential scans per table (since the last <code>onstat -z</code>).",
+          "commands": [
+            "onstat -g ppf | grep -E 'partnum|stores_demo'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n13",
+      "tabTitle": "14: Data Movement",
+      "title": "Lab 14: Moving data - UNLOAD/LOAD and dbexport/dbimport",
+      "description": "<strong>UNLOAD</strong>/<strong>LOAD</strong> move one table as a delimited text file; <strong>dbexport</strong>/<strong>dbimport</strong> move a whole database (schema + data). Needs <strong>stores_demo</strong> and no other session connected to it.",
+      "steps": [
+        {
+          "title": "Step 1 • Export folder",
+          "tag": "mkdir",
+          "explanation": "All files go to a folder on the data volume.",
+          "commands": [
+            "mkdir -p /opt/ibm/data/export"
+          ]
+        },
+        {
+          "title": "Step 2 • UNLOAD one table",
+          "tag": "UNLOAD",
+          "explanation": "<code>UNLOAD TO '&lt;file&gt;' SELECT ...</code> writes the rows as text, fields separated by <strong>|</strong>.",
+          "commands": [
+            "echo \"UNLOAD TO '/opt/ibm/data/export/customer.unl' SELECT * FROM customer;\" | dbaccess stores_demo -",
+            "head -3 /opt/ibm/data/export/customer.unl"
+          ]
+        },
+        {
+          "title": "Step 3 • LOAD into a copy",
+          "tag": "LOAD",
+          "explanation": "<code>LOAD FROM '&lt;file&gt;' INSERT INTO &lt;table&gt;</code> reads the file into an existing table with matching columns.",
+          "commands": [
+            "echo \"CREATE TABLE customer_copy (customer_num SERIAL, fname CHAR(15), lname CHAR(15), company CHAR(20), address1 CHAR(20), address2 CHAR(20), city CHAR(15), state CHAR(2), zipcode CHAR(5), phone CHAR(18));\" | dbaccess stores_demo -",
+            "echo \"LOAD FROM '/opt/ibm/data/export/customer.unl' INSERT INTO customer_copy;\" | dbaccess stores_demo -",
+            "echo \"SELECT COUNT(*) AS rows_in_copy FROM customer_copy;\" | dbaccess stores_demo -",
+            "echo \"DROP TABLE customer_copy;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 4 • Export the whole database",
+          "tag": "dbexport",
+          "explanation": "<code>dbexport -o &lt;dir&gt; &lt;database&gt;</code> creates <em>&lt;database&gt;.exp</em> with one .unl file per table and a .sql schema script (<code>-q</code> = quiet).",
+          "commands": [
+            "dbexport -o /opt/ibm/data/export -q stores_demo",
+            "ls /opt/ibm/data/export/stores_demo.exp | head -20"
+          ]
+        },
+        {
+          "title": "Step 5 • Drop and import it again",
+          "tag": "dbimport",
+          "explanation": "After dropping the database, <code>dbimport</code> rebuilds it from the export: <code>-i</code> input folder, <code>-l</code> create it with logging, <code>-c</code> continue on errors.",
+          "commands": [
+            "echo \"DROP DATABASE stores_demo;\" | dbaccess sysmaster -",
+            "dbimport -c -i /opt/ibm/data/export -l -q stores_demo",
+            "echo \"SELECT COUNT(*) AS customers FROM customer;\" | dbaccess stores_demo -"
+          ]
+        },
+        {
+          "title": "Step 6 • Clean up",
+          "tag": "rm",
+          "explanation": "Remove the export files.",
+          "commands": [
+            "rm -rf /opt/ibm/data/export"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n14",
+      "tabTitle": "15: Performance",
+      "title": "Lab 15: Monitoring performance with onstat",
+      "description": "A quick tour of the counters an administrator reads first. All output is cumulative since start-up or the last <code>onstat -z</code>.",
+      "steps": [
+        {
+          "title": "Step 1 • Server profile",
+          "tag": "onstat -p",
+          "explanation": "Check <strong>%cached</strong> (read cache hit rate, aim above 95-99), <em>seqscans</em> (full table scans), <em>lockwaits/deadlks</em>, <em>ckpwaits</em> and <em>ovbuff</em>. The same counters are in <strong>sysmaster:sysprofile</strong>.",
+          "commands": [
+            "onstat -p",
+            "echo \"SELECT name, value FROM sysprofile WHERE name IN ('dskreads','bufreads','dskwrites','bufwrites','lockreqs','deadlks','seqscans','numckpts');\" | dbaccess sysmaster -"
+          ]
+        },
+        {
+          "title": "Step 2 • Buffer pool and page cleaning",
+          "tag": "onstat -R / -F",
+          "explanation": "<code>-R</code> shows the LRU queues of the buffer pool, <code>-F</code> the page cleaners. Foreground writes (<em>Fg Writes</em>) should stay near 0.",
+          "commands": [
+            "onstat -R | head -14",
+            "onstat -F"
+          ]
+        },
+        {
+          "title": "Step 3 • Checkpoints",
+          "tag": "onstat -g ckp",
+          "explanation": "Interval, trigger and duration of recent checkpoints; long <em>Block Time</em> or many <em>Waits</em> point to I/O or physical-log problems.",
+          "commands": [
+            "onstat -g ckp | head -14"
+          ]
+        },
+        {
+          "title": "Step 4 • Disk I/O",
+          "tag": "onstat -g iof / -g ioq",
+          "explanation": "<code>-g iof</code> shows reads, writes and average time per chunk file; <code>-g ioq</code> the I/O queues (long queues mean slow disks).",
+          "commands": [
+            "onstat -g iof | head -14",
+            "onstat -g ioq | head -14"
+          ]
+        },
+        {
+          "title": "Step 5 • Threads and virtual processors",
+          "tag": "onstat -g ath / -g sch",
+          "explanation": "<code>-g ath</code> lists all threads and what they wait for; <code>-g sch</code> shows how busy each virtual processor (VP) is.",
+          "commands": [
+            "onstat -g ath | head -15",
+            "onstat -g sch | head -12"
+          ]
+        },
+        {
+          "title": "Step 6 • Memory pools",
+          "tag": "onstat -g mem",
+          "explanation": "Memory pools with their total and free size; a pool that keeps growing may indicate a memory leak or a busy session.",
+          "commands": [
+            "onstat -g mem | head -14"
+          ]
+        },
+        {
+          "title": "Step 7 • Reset the counters",
+          "tag": "onstat -z",
+          "explanation": "<code>onstat -z</code> sets the cumulative counters to zero, so you can measure one test run. It does not affect data.",
+          "commands": [
+            "onstat -z",
+            "onstat -p | head -9"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n15",
+      "tabTitle": "16: Scheduler",
+      "title": "Lab 16: The scheduler, command history and alerts (sysadmin)",
+      "description": "The <strong>sysadmin</strong> database runs the built-in scheduler: monitoring tasks, automatic update statistics, alerts, and a history of every administrative command. Everything is SQL.",
+      "steps": [
+        {
+          "title": "Step 1 • Enabled tasks",
+          "tag": "ph_task",
+          "explanation": "<code>ph_task</code> holds all tasks and sensors with their frequency (<em>days hh:mm:ss</em>).",
+          "commands": [
+            "echo \"SELECT tk_name, tk_frequency FROM ph_task WHERE tk_enable = 't' ORDER BY tk_name;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 2 • Results of recent runs",
+          "tag": "ph_run",
+          "explanation": "Every execution is logged in <code>ph_run</code>: return code <strong>0</strong> means success.",
+          "commands": [
+            "echo \"SELECT FIRST 8 r.run_id, t.tk_name, r.run_time, r.run_retcode FROM ph_run r, ph_task t WHERE r.run_task_id = t.tk_id ORDER BY r.run_id DESC;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 3 • Command history and alerts",
+          "tag": "command_history / ph_alert",
+          "explanation": "<code>command_history</code> records the SQL admin API calls (including those made by <code>onspaces</code>, <code>onparams</code> ... on newer versions); <code>ph_alert</code> holds alerts such as completed logical logs and extended chunks, colour-coded YELLOW/RED.",
+          "commands": [
+            "echo \"SELECT FIRST 5 cmd_number, cmd_exec_time, cmd_executed FROM command_history ORDER BY cmd_number DESC;\" | dbaccess sysadmin -",
+            "echo \"SELECT FIRST 5 id, alert_time, alert_color, alert_message FROM ph_alert ORDER BY id DESC;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 4 • Thresholds",
+          "tag": "ph_threshold",
+          "explanation": "Thresholds steer the automatic tasks, for example the <strong>AUS_*</strong> values of automatic update statistics.",
+          "commands": [
+            "echo \"SELECT name, value FROM ph_threshold WHERE name MATCHES 'AUS*' ORDER BY name;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 5 • Your own task",
+          "tag": "INSERT INTO ph_task",
+          "explanation": "A task is a row in <code>ph_task</code>: <code>tk_execute</code> is the SQL it runs (or the name of a stored procedure), <code>tk_frequency</code> how often, <code>tk_start_time</code> / <code>tk_stop_time</code> its daily window and <code>tk_next_execution</code> when it runs first. <code>ph_run</code> only records <em>that</em> the task ran and its return code, not what it did, so a task that just selects something leaves no visible result. This task therefore <strong>stores its result in a table</strong>: every minute it adds a row with the time, the number of databases and the number of sessions to <code>lab_stats_log</code>. The steps: create the table, insert the task, wait 70 seconds so that it runs at least once, show the <strong>collected data</strong> next to the <strong>run history</strong> (return code 0 = success), and delete the task and the table again. The task runs in the <code>sysadmin</code> database, so the table is created there; objects in other databases need the full name <code>database:table</code>. If the log is still empty, wait a bit and repeat the query.",
+          "commands": [
+            "echo \"CREATE TABLE lab_stats_log (run_time DATETIME YEAR TO SECOND, databases INT, sessions INT);\" | dbaccess sysadmin -",
+            "echo \"INSERT INTO ph_task (tk_name, tk_type, tk_group, tk_description, tk_execute, tk_start_time, tk_stop_time, tk_frequency, tk_next_execution, tk_enable) VALUES ('lab_stats', 'TASK', 'MISC', 'Lab: count databases and sessions', 'INSERT INTO lab_stats_log SELECT CURRENT, (SELECT COUNT(*) FROM sysmaster:sysdatabases), (SELECT COUNT(*) FROM sysmaster:syssessions) FROM sysmaster:sysdual', '00:00:00', NULL, INTERVAL (1) MINUTE TO MINUTE, CURRENT, 't');\" | dbaccess sysadmin -",
+            "sleep 70",
+            "echo \"SELECT * FROM lab_stats_log;\" | dbaccess sysadmin -",
+            "echo \"SELECT t.tk_name, r.run_time, r.run_retcode FROM ph_run r, ph_task t WHERE r.run_task_id = t.tk_id AND t.tk_name = 'lab_stats';\" | dbaccess sysadmin -",
+            "echo \"DELETE FROM ph_task WHERE tk_name = 'lab_stats';\" | dbaccess sysadmin -",
+            "echo \"DROP TABLE lab_stats_log;\" | dbaccess sysadmin -"
+          ]
+        },
+        {
+          "title": "Step 6 • The SQL admin API",
+          "tag": "task() / admin()",
+          "explanation": "<code>task('&lt;command&gt;', ...)</code> runs administrative commands from SQL, for example from an application or a remote client.",
+          "commands": [
+            "echo \"EXECUTE FUNCTION task('onmode', 'c');\" | dbaccess sysadmin -",
+            "echo \"EXECUTE FUNCTION task('check extents');\" | dbaccess sysadmin -"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n16b",
+      "tabTitle": "17: Page Structure",
+      "title": "Lab 17: Page internal structure - header, slots and free space",
+      "description": "Look inside a data page with <strong>oncheck -pP</strong> and verify the page layout of Informix 15 with simple arithmetic. Needs <strong>stores_demo</strong> from Lab 5.",
+      "steps": [
+        {
+          "title": "Step 1 • Rows per page",
+          "tag": "oncheck -pt",
+          "explanation": "In Informix 15 a data page has a <strong>32-byte header</strong> (page offset 8 B, chunk number 2 B, page size 2 B, flags 4 B, number of slots 2 B, checksum 2 B, free pointer 4 B, free count 4 B and 4 more bytes), an <strong>8-byte time stamp</strong> and a <strong>4-byte slot entry</strong> for every row. (Informix 14 and older used a 24-byte header and a 4-byte time stamp; an index page has a <strong>48-byte header</strong> in Informix 15, which additionally holds the next and previous page pointers, 8 B each.) For a 2 KB page: (2048 - 32 - 8) / (row size + 4) rows fit. The customer table has a maximum row size of 134 bytes, so (2048 - 32 - 8) / (134 + 4) = 2008 / 138 = 14 rows per page (14.5 rounded down), and its 28 rows need exactly 2 data pages. <code>oncheck -pt</code> shows the real figures.",
+          "commands": [
+            "oncheck -pt stores_demo:customer | grep -iE 'Maximum row size|Pagesize|Number of pages allocated|Number of pages used|Number of data pages|Number of rows' | head -6"
+          ]
+        },
+        {
+          "title": "Step 2 • Find the first data page of a table",
+          "tag": "oncheck -pt",
+          "explanation": "<code>oncheck -pt</code> lists the extents of a table as <em>chunk:page</em>. The first page of the first extent holds the table's bitmap, so the first <strong>data page</strong> is the next one. The command stores the chunk number in <code>$C</code> and the page number in <code>$P</code> for the next steps (the numbers differ on every system).",
+          "commands": [
+            "read C P < <(oncheck -pt stores_demo:customer | awk '/Physical Page/{getline; split($2,a,\":\"); print a[1], a[2]+1; exit}'); echo chunk=$C page=$P"
+          ]
+        },
+        {
+          "title": "Step 3 • Page header and slot table",
+          "tag": "oncheck -pP",
+          "explanation": "<code>oncheck -pP &lt;chunk&gt; &lt;page&gt;</code> prints one page. The first line shows the header: page <strong>type</strong> DATA, <strong>nslots</strong> (rows on the page), <strong>chksum</strong>, <strong>frptr</strong> (free pointer = first free byte), <strong>frcnt</strong> (free bytes) and the <strong>stamp</strong> (the 8-byte time stamp). Below it is the <strong>slot table</strong>: for each row its offset in the page (<em>ptr</em>) and length. The first row starts at offset <strong>32</strong>, right behind the 32-byte header, and the rows follow one another, 134 bytes each. Check the figures for the customer page: <em>frptr</em> = 32 + 14 &times; 134 = <strong>1908</strong>. <em>frcnt</em> = 2048 - 8 (time stamp) - 14 &times; 4 (slot entries) - 1908 = <strong>76</strong>, which is less than one more row (134 + 4 bytes), so the page is full.",
+          "commands": [
+            "oncheck -pP $C $P | head -20"
+          ]
+        },
+        {
+          "title": "Step 4 • Row contents",
+          "tag": "oncheck -pP / -pD",
+          "explanation": "After the slot table <code>oncheck -pP</code> dumps every row in hex and ASCII, in slot order: the customer number 101 is the first four bytes (<code>0 0 0 65</code>, 0x65 = 101) followed by the CHAR columns padded with blanks. <code>oncheck -pD database:table</code> does the same for all data pages of a table and prints the rowid and length of each row.",
+          "commands": [
+            "oncheck -pP $C $P | grep -A3 '^slot   1:'",
+            "oncheck -pD stores_demo:customer | head -12"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n16",
+      "tabTitle": "18: Troubleshooting",
+      "title": "Lab 18: Troubleshooting - message log, error codes and parameters",
+      "description": "Where to look when something is wrong: the <strong>message log</strong>, <strong>error codes</strong>, the alarm program, and how to change a parameter without a restart.",
+      "steps": [
+        {
+          "title": "Step 1 • The message log",
+          "tag": "online.log",
+          "explanation": "<strong>MSGPATH</strong> names the message log: start-up, checkpoints, errors, assertion failures. This is the first file to read.",
+          "commands": [
+            "tail -20 $(onstat -c | awk '/^MSGPATH/{print $2}')",
+            "grep -i -E 'error|assert|warning|fail' $(onstat -c | awk '/^MSGPATH/{print $2}') | tail -5"
+          ]
+        },
+        {
+          "title": "Step 2 • Error codes",
+          "tag": "finderr",
+          "explanation": "<code>finderr &lt;number&gt;</code> explains an SQL (-2xx) or ISAM (-1xx) error number.",
+          "commands": [
+            "finderr 107",
+            "finderr 154",
+            "finderr 329"
+          ]
+        },
+        {
+          "title": "Step 3 • Produce and read an error",
+          "tag": "dbaccess",
+          "explanation": "A mistyped table name gives error <strong>-206</strong>; the next command explains it. (The first command is expected to end with an error.)",
+          "commands": [
+            "echo \"SELECT * FROM nosuchtable;\" | dbaccess stores_demo -",
+            "finderr 206"
+          ]
+        },
+        {
+          "title": "Step 4 • Alarms",
+          "tag": "ALARMPROGRAM",
+          "explanation": "Events (a full log, a failed chunk, ...) call the <strong>ALARMPROGRAM</strong> script, which can send mail or write alerts; the default also fills <code>sysadmin:ph_alert</code> (Lab 16). <strong>CONSOLE</strong> is a second log for console messages.",
+          "commands": [
+            "onstat -g cfg | grep -E '^(ALARMPROGRAM|CONSOLE|MSGPATH|ALRM_ALL_EVENTS)'"
+          ]
+        },
+        {
+          "title": "Step 5 • Change a parameter on the fly",
+          "tag": "onmode -wm / -wf",
+          "explanation": "<code>onmode -wm &lt;PARAM&gt;=&lt;value&gt;</code> changes a dynamic parameter in memory only (lost at restart); <code>-wf</code> also writes it to the ONCONFIG file. The <em>tunable</em> information is in <code>onstat -g cfg full</code>. LTXHWM (long-transaction high-water mark, default 70) is used here and restored.",
+          "commands": [
+            "onstat -g cfg full LTXHWM",
+            "onmode -wm LTXHWM=80",
+            "onstat -g cfg full LTXHWM",
+            "onmode -wf LTXHWM=70",
+            "onstat -g cfg full LTXHWM",
+            "grep -E '^LTXHWM' $INFORMIXDIR/etc/$ONCONFIG"
+          ]
+        },
+        {
+          "title": "Step 6 • What differs from the file",
+          "tag": "onstat -g cfg diff",
+          "explanation": "Lists parameters whose running value differs from the ONCONFIG file.",
+          "commands": [
+            "onstat -g cfg diff | head -16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n17",
+      "tabTitle": "19: InformixHQ",
+      "title": "Lab 19: InformixHQ - web console for monitoring and administration",
+      "description": "<strong>InformixHQ</strong> is the web console that ships with the server in <code>$INFORMIXDIR/hq</code>. Here you start it, log in, change the password as the first login requires, add this server and look around. The <strong>right-hand pane shows InformixHQ</strong> (through the console's proxy on port 8889); the left terminal is for starting and stopping it.",
+      "webPane": {
+        "title": "InformixHQ",
+        "port": 8889
+      },
+      "steps": [
+        {
+          "title": "Step 1 • What is installed",
+          "tag": "$INFORMIXDIR/hq",
+          "explanation": "InformixHQ has two parts: the <strong>server</strong> (<code>informixhq-server.jar</code>, the web UI and REST API) and the <strong>agent</strong> (<code>informixhq-agent.jar</code>, collects the monitoring data). Both are Java programs shipped in <code>$INFORMIXDIR/hq</code>, together with example properties files and the log4j settings. The stock container does not start HQ by itself.",
+          "commands": [
+            "ls -l $INFORMIXDIR/hq",
+            "java -version 2>&1 | head -1",
+            "grep -vE '^(#|$)' $INFORMIXDIR/hq/monitoring-server-example.properties | head -20"
+          ]
+        },
+        {
+          "title": "Step 2 • Create the server configuration file",
+          "tag": "properties",
+          "explanation": "The server reads a properties file; every key is optional (see <code>monitoring-server-example.properties</code>). The only one needed here is the HTTP port. By default InformixHQ runs on <strong>8080</strong>.",
+          "commands": [
+            "cd $INFORMIXDIR/hq",
+            "echo 'httpPort=8080' > monitoring-server.properties",
+            "cat monitoring-server.properties"
+          ]
+        },
+        {
+          "title": "Step 3 • Start the InformixHQ server",
+          "tag": "java -jar informixhq-server.jar",
+          "explanation": "Start the server in the background with the properties file as its argument. <code>-Xmx256m</code> keeps the Java heap small for this lab container. The first start creates the internal H2 database <code>h2db.mv.db</code> and the user <strong>admin</strong> with the password <strong>admin</strong>. The server is ready when the message log says <em>up and running</em>; repeat the <code>grep</code> until it appears (about 20 seconds).",
+          "commands": [
+            "(nohup java -Xmx256m -jar informixhq-server.jar monitoring-server.properties > hq.log 2>&1 &)",
+            "grep 'up and running' monitoring-server.log",
+            "curl -s localhost:8080 | grep -o '<title>.*</title>'"
+          ]
+        },
+        {
+          "title": "Step 4 • Log in and change the password",
+          "tag": "browser",
+          "explanation": "The right pane now shows the InformixHQ login page (press <strong>Reconnect</strong> in the header if it still says HQ is not running). Log in as <strong>admin</strong> with the password <strong>admin</strong>. On the first login InformixHQ <strong>asks you to set a new password</strong>; the password policy requires at least 8 characters with a lower-case letter, an upper-case letter and a number, for example <code>Passw0rd</code>. Then log in again with the new password. Nothing is typed in the terminal in this step.",
+          "commands": [
+            "grep -i 'password' $INFORMIXDIR/hq/monitoring-server-example.properties | grep -i 'user.password' | head"
+          ]
+        },
+        {
+          "title": "Step 5 • Add this database server",
+          "tag": "Add Server",
+          "explanation": "Click <strong>Add Server</strong> and enter the connection of this instance: <strong>Informix server</strong> (name) <strong>informix</strong> (the <code>INFORMIXSERVER</code> of this instance), host <strong>informix-db</strong>, port <strong>9088</strong> (the <code>onsoctcp</code> listener from <code>sqlhosts</code>), user <strong>informix</strong>, password <strong>in4mix</strong> for both the monitoring and the administration user. HQ connects through JDBC, so the server needs a listener on a TCP port. The host and port below are the values to type. After you save the server, InformixHQ offers to <strong>deploy the monitoring agent</strong> over SSH. That fails here with <em>SSH connection failed</em> because the lab container has no SSH server. Ignore it and start the agent by hand in the next step.",
+          "commands": [
+            "echo $INFORMIXSERVER",
+            "cat $INFORMIXSQLHOSTS | grep -v '^#'",
+            "hostname",
+            "onstat -g ntu | head -8"
+          ]
+        },
+        {
+          "title": "Step 6 • Create the repository database and start the agent",
+          "tag": "informixhq-agent.jar",
+          "explanation": "The <strong>agent</strong> connects the database server to the InformixHQ server and stores what it collects in a <strong>repository database</strong>. Normally HQ copies the agent to the database host over SSH; here you start it yourself, after creating the repository database <strong>hqmon</strong> in this instance. The agent's properties file needs the <strong>id</strong> HQ gave to the server (<code>serverInstance.id</code>; the first server you add is <strong>1</strong>) and the host and port of the HQ server. Run the commands in this order: create the database, write the properties file, start the agent, and check the logs for connection errors. Then go to the <strong>agent setup</strong> page of the server in InformixHQ (the server list shows <em>Agent not configured</em> until you do): choose the repository database server <strong>informix</strong> (this server) and the database <strong>hqmon</strong>, and <strong>Save</strong>. The warning disappears and monitoring starts.",
+          "commands": [
+            "echo 'create database hqmon;' | dbaccess sysmaster -",
+            "echo 'select name, is_logging from sysdatabases where name = \"hqmon\";' | dbaccess sysmaster -",
+            "cd $INFORMIXDIR/hq",
+            "(echo 'serverInstance.id=1'; echo 'server.host=localhost'; echo 'server.port=8080') > monitoring-agent.properties",
+            "cat monitoring-agent.properties",
+            "(nohup java -Xmx128m -jar informixhq-agent.jar monitoring-agent.properties > agent.log 2>&1 &)",
+            "tail -n 5 agent.log monitoring-agent.log"
+          ]
+        },
+        {
+          "title": "Step 7 • Look around",
+          "tag": "menu",
+          "explanation": "If HQ shows any other page (for example the server list, Add Server or a report), first click the <strong>InformixHQ logo</strong> at the top left. This opens the <strong>Root Group</strong> home page, which lists the registered servers as cards. Click the <strong>informix</strong> card (it shows <em>Server status</em>, <em>Agent status</em> and the number of incidents) to open the server; its left menu has these groups, which cover what you did with <code>onstat</code> and the other utilities in the earlier labs:<ul><li><strong>Setup</strong> &ndash; the connection and the agent settings from Steps 5 and 6.</li><li><strong>Dashboards</strong> and <strong>Monitoring</strong> &ndash; the overview and the graphs the agent collects in the repository database <code>hqmon</code>. <strong>Alerting</strong>, <strong>Permissions</strong> and <strong>Incidents</strong> &ndash; the rules that notify you, who may see the server, and the alerts that fired.</li><li><strong>Configuration</strong> &ndash; the <code>onconfig</code> parameters (Lab 3).</li><li><strong>DB Server Log</strong> &ndash; <strong>Online Log</strong> (the message log, Labs 3 and 18), <strong>ON-Bar Activity Log</strong> (Lab 10) and <strong>Admin API Log</strong> (the <code>sysadmin</code> commands from Lab 16).</li><li><strong>Performance</strong> &ndash; <strong>Checkpoints</strong> (Lab 7), <strong>Sessions</strong> (the same as <code>onstat -g ses</code>, Lab 11), <strong>Threads</strong>, <strong>Virtual Processors</strong> (Lab 2) and <strong>Hot Tables &amp; Indexes</strong> (Lab 15).</li><li><strong>Replication</strong> &ndash; not used in this lab.</li><li><strong>Schema Manager</strong> &ndash; browse databases, tables and indexes.</li><li><strong>DB Server Administration</strong> &ndash; <strong>Auto Update Statistics</strong> (Lab 13), <strong>Privileges</strong> (Lab 12) and <strong>Task Scheduler</strong> (Lab 16).</li><li><strong>Storage</strong> &ndash; <strong>Spaces</strong> (dbspaces and chunks, Lab 4), <strong>Pool</strong> (the storage pool), <strong>Tables &amp; Indexes</strong>, <strong>Backups</strong> (Labs 9 and 10) and <strong>Logs</strong> (the logical logs, Labs 7 and 8).</li><li><strong>System Resources</strong> &ndash; <strong>Memory</strong> (Lab 2).</li><li><strong>Database Utilities</strong> and <strong>SQL Tracing</strong>.</li><li><strong>System Reports</strong> &ndash; ready-made reports: <strong>Lock List</strong> (all locks, like <code>onstat -k</code>, Lab 11), <strong>Locks per Session</strong>, <strong>Locks per Table</strong>, <strong>Locks with Waiters</strong>, <strong>Resource Usage</strong>, <strong>Session Activity</strong> and <strong>Slowest SQL Statements</strong>. <strong>Create Custom Report</strong> adds your own.</li></ul>To see HQ react, run the commands below: the first one opens a transaction in the background that holds a row lock for 60 seconds. Open <strong>Performance &rarr; Sessions</strong> and compare it with <code>onstat -g ses</code> in the terminal, then open <strong>System Reports &rarr; Lock List</strong> and compare it with <code>onstat -k</code>.",
+          "commands": [
+            "echo \"BEGIN WORK; UPDATE customer SET fname=fname WHERE customer_num=101;\" | (cat; sleep 60) | dbaccess stores_demo - >/dev/null 2>&1 &",
+            "onstat -g ses | head -12",
+            "onstat -k | head -12"
+          ]
+        },
+        {
+          "title": "Step 8 • Stop HQ and clean up",
+          "tag": "cleanup",
+          "explanation": "Stop the agent and the server, drop the repository database <strong>hqmon</strong> and remove the files they created. This also removes the password you set and the registered server, so the next start begins again with <strong>admin / admin</strong>. The background session of Step 7 ends with its 60-second timeout.",
+          "commands": [
+            "pkill -f 'java.*informixhq-agent'",
+            "pkill -f 'java.*informixhq-server'",
+            "sleep 5; echo 'drop database hqmon;' | dbaccess sysmaster -",
+            "cd $INFORMIXDIR/hq && rm -rf h2db.mv.db h2db.trace.db hq.log agent.log monitoring-server.properties monitoring-agent.properties monitoring-server.log monitoring-agent.log alert_script",
+            "ls $INFORMIXDIR/hq"
+          ]
+        }
+      ]
+    }
+  ]
+}

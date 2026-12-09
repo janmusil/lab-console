@@ -1,5 +1,5 @@
 # =============================================================================
-# IBM Informix Lab Console
+# IBM Informix Lab Console   (stack directory: informix/)
 #
 #   informix-db : the Informix database container (fully specified HERE)
 #   web-app     : static web console + reverse proxy to the ttyd terminal
@@ -14,7 +14,7 @@
 # cp env.example .env, then edit). If .env does not exist, the defaults written below
 # apply; they are the same values as in env.example (keep the two in sync).
 #
-# Usage:
+# Usage (run inside this directory, informix/):
 #   podman-compose up -d                 # both
 #   podman-compose up -d web-app         # web console only (DB elsewhere / later)
 #   podman-compose up -d informix-db     # database only
@@ -34,7 +34,7 @@ services:
     entrypoint: ["/bin/bash", "/opt/ibm/ext/entrypoint-ext.sh"]
     command: []
     environment:
-      - LICENSE=accept
+      - LICENSE=${DB_LICENSE:-}           # must be set to "accept" in .env, otherwise the DB does not start
       - SIZE=${DB_SIZE:-small}            # image option: small | medium | large
       - KAIOOFF=1
       - TTYD_PORT=7681
@@ -46,30 +46,34 @@ services:
       - informix-data:/opt/ibm/data       # persistent databases / dbspaces
       - ./db/entrypoint-ext.sh:/opt/ibm/ext/entrypoint-ext.sh:ro,z
     networks:
-      - ifmx-net
+      - lab-net
     restart: unless-stopped
 
   web-app:
-    image: ${WEB_IMAGE:-localhost/ifmx-lab-console:latest}
+    image: ${WEB_IMAGE:-localhost/lab-console:latest}
     # No "platform:" here: builds and runs natively on amd64 and arm64.
     # One image for both: ./build-multiarch.sh, then set WEB_IMAGE to it in .env.
     build:
-      context: ./web-app
+      context: ../web-app            # shared by all technology stacks
       dockerfile: Dockerfile
-    container_name: ${WEB_CONTAINER_NAME:-ifmx-lab-console}
-    hostname: ${WEB_CONTAINER_NAME:-ifmx-lab-console}
+    container_name: ${WEB_CONTAINER_NAME:-lab-console}
+    hostname: ${WEB_CONTAINER_NAME:-lab-console}
     environment:
       # Where the database host's ttyd listens. Defaults to the informix-db
       # service above, but can point at ANY host that runs ttyd.
       - TERMINAL_HOST=${TERMINAL_HOST:-informix-db}
       - TERMINAL_PORT=${TERMINAL_PORT:-7681}
+      # InformixHQ web UI (started by the HQ lab inside the database container)
+      - HQ_HOST=${HQ_HOST:-informix-db}
+      - HQ_PORT=${HQ_PORT:-8080}
     ports:
-      - "${WEB_PORT:-8080}:8080"
+      - "${WEB_PORT:-8888}:8080"
+      - "${HQ_WEB_PORT:-8889}:8081"       # InformixHQ through the nginx proxy
     volumes:
       # Selectable lab material (one sub-folder per lab), edit without rebuild
       - ${LABS_DIR:-./labs}:/labs:ro,z
     networks:
-      - ifmx-net
+      - lab-net
     restart: unless-stopped
 
 volumes:
@@ -77,5 +81,5 @@ volumes:
     name: ${DATA_VOLUME:-ifmx-lab-data}
 
 networks:
-  ifmx-net:
-    name: ${NETWORK_NAME:-ifmx-net}
+  lab-net:
+    name: ${NETWORK_NAME:-lab-net}

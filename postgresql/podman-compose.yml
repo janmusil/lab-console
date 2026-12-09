@@ -1,0 +1,124 @@
+# =============================================================================
+# PostgreSQL Lab Console   (stack directory: postgresql/)
+#
+#   postgres-db : the PostgreSQL container (stock image, fully specified HERE)
+#   web-app     : the COMMON lab console (../web-app) - identical for every
+#                 technology; only TERMINAL_HOST/PORT and the lab folder differ
+#
+# The two services are independent:
+#   * web-app has no depends_on and no build-time knowledge of the database.
+#     It only needs TERMINAL_HOST/TERMINAL_PORT (where ttyd runs) at run time.
+#   * lab material is not baked into the image: LABS_DIR on the host is mounted
+#     at /labs; every sub-folder is one selectable lab set.
+#
+# CONFIGURATION: settings come from the ".env" file next to this file (RECOMMENDED:
+# cp .env.example .env, then edit). If .env does not exist, the defaults written
+# below apply; they are the same values as in .env.example (keep the two in sync).
+#
+# The console (container name, ports 8888/8889, network) is IDENTICAL in every stack
+# directory, so only ONE stack runs at a time: "podman-compose down" the other one
+# first. What differs per stack: the database container, .env, and the labs/ folder.
+#
+# Usage (run inside this directory, postgresql/):
+#   podman-compose up -d                 # both
+#   podman-compose up -d web-app         # web console only
+#   podman-compose up -d postgres-db     # database only
+#   podman-compose down                  # stop (data volume is kept)
+#   podman-compose down -v               # stop and DELETE all data
+# =============================================================================
+services:
+
+  postgres-db:
+    # Stock PostgreSQL image - not modified, not built here.
+    image: ${DB_IMAGE:-docker.io/library/postgres:17}
+    # No "platform:" - the official image is multi-arch (amd64 + arm64).
+    container_name: ${DB_CONTAINER_NAME:-postgres-db}
+    hostname: ${DB_HOSTNAME:-postgres-db}
+    shm_size: 256mb
+    # The stock image has no web terminal. This mounted wrapper downloads and
+    # starts ttyd, then runs the image's original entrypoint.
+    entrypoint: ["/bin/bash", "/opt/ext/entrypoint-ext.sh"]
+    # Server settings used by the labs (all visible with SHOW / pg_settings):
+    #   shared_preload_libraries=pg_stat_statements  -> query statistics
+    #   logging_collector + log_*                    -> readable log file in $PGDATA/log
+    #   archive_mode / archive_command               -> WAL archive in /backup/wal (backup & PITR labs)
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - logging_collector=on
+      - -c
+      - log_directory=log
+      - -c
+      - log_filename=postgresql.log
+      - -c
+      - log_min_duration_statement=1000
+      - -c
+      - "log_line_prefix=%m [%p] %u@%d "
+      - -c
+      - log_checkpoints=on
+      - -c
+      - log_lock_waits=on
+      - -c
+      - track_io_timing=on
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -f /backup/wal/%f && cp %p /backup/wal/%f
+      - -c
+      - wal_level=replica
+    environment:
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-postgres}   # lab password of the postgres superuser (TCP logins)
+      - POSTGRES_DB=${DB_NAME:-postgres}
+      - PGUSER=postgres                    # defaults for psql in the web terminal
+      - TTYD_PORT=7681
+    ports:
+      - "${PG_PORT:-5432}:5432"           # PostgreSQL
+      - "${TTYD_PORT:-7682}:7681"         # ttyd terminal (direct access)
+    volumes:
+      - pg-data:/var/lib/postgresql/data  # persistent cluster
+      - pg-backup:/backup                 # WAL archive + backups
+      - pg-tblspc:/tblspc                 # tablespace lab (outside PGDATA, survives container re-creation)
+      - ./db/entrypoint-ext.sh:/opt/ext/entrypoint-ext.sh:ro,z
+    networks:
+      - lab-net
+    restart: unless-stopped
+
+  web-app:
+    # THE COMMON lab console: the same image and source (../web-app) for every technology.
+    image: ${WEB_IMAGE:-localhost/lab-console:latest}
+    build:
+      context: ../web-app
+      dockerfile: Dockerfile
+    container_name: ${WEB_CONTAINER_NAME:-lab-console}
+    hostname: ${WEB_CONTAINER_NAME:-lab-console}
+    environment:
+      # Where the database host's ttyd listens (compose service name by default).
+      - TERMINAL_HOST=${TERMINAL_HOST:-postgres-db}
+      - TERMINAL_PORT=${TERMINAL_PORT:-7681}
+      # Optional second web UI (lab "webPane"). No PostgreSQL lab uses it; set
+      # HQ_HOST/HQ_PORT to any web UI (e.g. pgAdmin) if you add one.
+      - HQ_HOST=${HQ_HOST:-postgres-db}
+      - HQ_PORT=${HQ_PORT:-8080}
+    ports:
+      - "${WEB_PORT:-8888}:8080"
+      - "${HQ_WEB_PORT:-8889}:8081"       # optional second web UI through the nginx proxy
+    volumes:
+      # Selectable lab material (one sub-folder per lab set), edit without rebuild
+      - ${LABS_DIR:-./labs}:/labs:ro,z
+    networks:
+      - lab-net
+    restart: unless-stopped
+
+volumes:
+  pg-data:
+    name: ${DATA_VOLUME:-pg-lab-data}
+  pg-backup:
+    name: ${BACKUP_VOLUME:-pg-lab-backup}
+  pg-tblspc:
+    name: ${TBLSPC_VOLUME:-pg-lab-tblspc}
+
+networks:
+  lab-net:
+    name: ${NETWORK_NAME:-lab-net}

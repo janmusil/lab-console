@@ -1,0 +1,1346 @@
+{
+  "title": "PostgreSQL for Newbies",
+  "subtitle": "Architecture, configuration, psql, SQL, indexes, MVCC and VACUUM, locks, WAL, backup and point-in-time recovery, security, monitoring and troubleshooting (installation skipped)",
+  "defaultLabId": "p1",
+  "labs": [
+    {
+      "id": "p1",
+      "tabTitle": "1: First Look",
+      "title": "Lab 1: First look at the server and psql",
+      "description": "A PostgreSQL <strong>cluster</strong> is one server instance managing many databases. This web terminal is a shell of the OS user <code>postgres</code> inside the database container; <strong>psql</strong> is the standard command line client.",
+      "steps": [
+        {
+          "title": "Step 1 • Is the server alive?",
+          "tag": "pg_isready",
+          "explanation": "<code>pg_isready</code> checks whether the server accepts connections (exit code 0 = yes). <code>SELECT version()</code> shows the exact build.",
+          "commands": [
+            "pg_isready",
+            "psql -c \"SELECT version();\""
+          ]
+        },
+        {
+          "title": "Step 2 • Who am I, where am I?",
+          "tag": "\\conninfo",
+          "explanation": "psql connects through the local <strong>Unix socket</strong> as the superuser <code>postgres</code> (<code>PGUSER</code> is preset). The port and the data directory come from the server settings.",
+          "commands": [
+            "psql -c \"\\conninfo\"",
+            "psql -c \"SELECT current_user, current_database(), current_setting('port') AS port, pg_postmaster_start_time();\"",
+            "echo $PGDATA"
+          ]
+        },
+        {
+          "title": "Step 3 • Databases and roles",
+          "tag": "\\l \\du",
+          "explanation": "<code>template0</code> and <code>template1</code> are templates for new databases; <code>postgres</code> is the default maintenance database. <strong>Roles</strong> are users and groups in one concept.",
+          "commands": [
+            "psql -c \"\\l\"",
+            "psql -c \"\\du\""
+          ]
+        },
+        {
+          "title": "Step 4 • Server tools",
+          "tag": "bin",
+          "explanation": "The server ships command line tools next to <code>psql</code>: <code>createdb</code>, <code>pg_dump</code>, <code>pg_basebackup</code>, <code>pg_waldump</code>, <code>pgbench</code>, <code>pg_ctl</code> ...",
+          "commands": [
+            "ls /usr/lib/postgresql/*/bin",
+            "psql --version"
+          ]
+        },
+        {
+          "title": "Step 5 • Server status and recovery state",
+          "tag": "pg_ctl",
+          "explanation": "<code>pg_ctl status</code> reads <code>postmaster.pid</code>. A running primary is <strong>not</strong> in recovery; a standby or a server doing point-in-time recovery would answer <code>t</code>. PostgreSQL has no operating modes like on-line/quiescent: it is either running or stopped, and it stops in three modes: <em>smart</em> (wait for sessions), <em>fast</em> (default, disconnect sessions), <em>immediate</em> (crash, recovery on next start).",
+          "commands": [
+            "pg_ctl status -D $PGDATA",
+            "psql -c \"SELECT pg_is_in_recovery();\"",
+            "cat $PGDATA/postmaster.pid"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "tabTitle": "2: Architecture",
+      "title": "Lab 2: Instance architecture - processes, memory, storage",
+      "description": "One <strong>postmaster</strong> process forks a process per client connection (<strong>backend</strong>) and a handful of <strong>background processes</strong>. Shared data lives in <strong>shared buffers</strong>; the permanent data in the <strong>data directory</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • Process tree",
+          "tag": "ps",
+          "explanation": "The first process (<code>postgres -D ...</code>) is the postmaster. Its children are the checkpointer, background writer, WAL writer, autovacuum launcher and so on; every client session adds one more process.",
+          "commands": [
+            "ps -eo pid,ppid,cmd | grep '[p]ostgres' | cut -c1-100"
+          ]
+        },
+        {
+          "title": "Step 2 • Processes seen from SQL",
+          "tag": "pg_stat_activity",
+          "explanation": "<code>pg_stat_activity</code> has one row per backend or background process. <code>backend_type</code> tells which kind it is. Your own psql session is the <em>client backend</em>.",
+          "commands": [
+            "psql -c \"SELECT pid, backend_type, state FROM pg_stat_activity ORDER BY backend_type;\""
+          ]
+        },
+        {
+          "title": "Step 3 • Memory",
+          "tag": "shared_buffers",
+          "explanation": "<strong>shared_buffers</strong> is the page cache of the server (the OS file cache is used on top of it). <strong>work_mem</strong> is per sort/hash operation and per session, not shared. <code>pg_shmem_allocations</code> shows how the shared memory is used.",
+          "commands": [
+            "psql -c \"SELECT name, setting, unit FROM pg_settings WHERE name IN ('shared_buffers','wal_buffers','work_mem','maintenance_work_mem','max_connections','effective_cache_size');\"",
+            "psql -c \"SELECT name, pg_size_pretty(allocated_size) AS size FROM pg_shmem_allocations ORDER BY allocated_size DESC LIMIT 6;\""
+          ]
+        },
+        {
+          "title": "Step 4 • The data directory",
+          "tag": "$PGDATA",
+          "explanation": "Everything of the cluster lives in <code>$PGDATA</code>: <code>base/</code> (one sub-directory per database, named by its OID), <code>global/</code> (shared catalogs), <code>pg_wal/</code> (transaction log), <code>pg_tblspc/</code>, the config files and <code>postmaster.pid</code>.",
+          "commands": [
+            "ls $PGDATA",
+            "cat $PGDATA/PG_VERSION",
+            "psql -c \"SELECT oid, datname FROM pg_database ORDER BY oid;\"",
+            "ls $PGDATA/base"
+          ]
+        },
+        {
+          "title": "Step 5 • Logical organisation",
+          "tag": "\\dn",
+          "explanation": "The hierarchy is: cluster &rarr; database &rarr; schema &rarr; table, index, view, function ... A connection is bound to <strong>one</strong> database; a query cannot join across databases. The default schema is <code>public</code>.",
+          "commands": [
+            "psql -c \"SELECT nspname AS schema, pg_get_userbyid(nspowner) AS owner FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' ORDER BY 1;\"",
+            "psql -c \"SELECT count(*) AS system_tables FROM pg_tables WHERE schemaname = 'pg_catalog';\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "tabTitle": "3: Configuration",
+      "title": "Lab 3: Configuration - postgresql.conf, ALTER SYSTEM, reload and restart",
+      "description": "Settings come from several sources. The view <strong>pg_settings</strong> shows the value, <em>where it came from</em> (<code>source</code>) and <em>what it takes to change it</em> (<code>context</code>).",
+      "steps": [
+        {
+          "title": "Step 1 • Where are the files?",
+          "tag": "SHOW",
+          "explanation": "<code>SHOW</code> displays one setting. The three files: <code>postgresql.conf</code> (main), <code>pg_hba.conf</code> (who may connect) and <code>pg_ident.conf</code> (user name maps).",
+          "commands": [
+            "psql -c \"SHOW config_file;\"",
+            "psql -c \"SHOW hba_file;\"",
+            "psql -c \"SHOW data_directory;\""
+          ]
+        },
+        {
+          "title": "Step 2 • Inspect settings",
+          "tag": "pg_settings",
+          "explanation": "<code>context</code> says how a change is applied: <strong>postmaster</strong> = restart, <strong>sighup</strong> = reload, <strong>user</strong> = any session may <code>SET</code> it.",
+          "commands": [
+            "psql -c \"SELECT name, setting, unit, context FROM pg_settings WHERE name IN ('shared_buffers','max_connections','work_mem','log_min_duration_statement');\"",
+            "psql -c \"SELECT context, count(*) FROM pg_settings GROUP BY context ORDER BY 2 DESC;\""
+          ]
+        },
+        {
+          "title": "Step 3 • What differs from the default?",
+          "tag": "source",
+          "explanation": "<code>source</code> is the origin: <em>default</em>, <em>configuration file</em>, <em>command line</em> (<code>-c</code> options of this container), <em>environment variable</em>, ... A command line value wins over the config files.",
+          "commands": [
+            "psql -c \"SELECT name, setting, source FROM pg_settings WHERE source NOT IN ('default','override') ORDER BY source, name;\""
+          ]
+        },
+        {
+          "title": "Step 4 • Change a setting without a restart",
+          "tag": "ALTER SYSTEM",
+          "explanation": "<code>ALTER SYSTEM</code> writes <code>postgresql.auto.conf</code> (never edit that file by hand). A <code>sighup</code>/<code>user</code> setting is activated by <code>pg_reload_conf()</code>; no session is disconnected.",
+          "commands": [
+            "psql -c \"SHOW work_mem;\"",
+            "psql -c \"ALTER SYSTEM SET work_mem = '32MB';\"",
+            "cat $PGDATA/postgresql.auto.conf",
+            "psql -c \"SELECT pg_reload_conf();\"",
+            "psql -c \"SHOW work_mem;\""
+          ]
+        },
+        {
+          "title": "Step 5 • A setting that needs a restart",
+          "tag": "pending_restart",
+          "explanation": "<code>max_connections</code> has context <em>postmaster</em>: the new value is stored but <strong>not</strong> active; <code>pending_restart</code> flags it. Here the change is undone again, so no restart is needed.",
+          "commands": [
+            "psql -c \"ALTER SYSTEM SET max_connections = 150;\"",
+            "psql -c \"SELECT pg_reload_conf();\"",
+            "psql -c \"SELECT name, setting, pending_restart FROM pg_settings WHERE name = 'max_connections';\"",
+            "psql -c \"ALTER SYSTEM RESET max_connections;\"",
+            "psql -c \"ALTER SYSTEM RESET work_mem;\"",
+            "psql -c \"SELECT pg_reload_conf();\""
+          ]
+        },
+        {
+          "title": "Step 6 • Session, role and database level",
+          "tag": "SET",
+          "explanation": "The most specific setting wins: session <code>SET</code> &gt; role &gt; database &gt; server. Several <code>-c</code> options of one psql call share one session; a database-level setting applies to <strong>new</strong> sessions.",
+          "commands": [
+            "psql -c \"SET work_mem = '64MB';\" -c \"SHOW work_mem;\"",
+            "psql -c \"SHOW work_mem;\"",
+            "psql -c \"ALTER DATABASE postgres SET work_mem = '8MB';\"",
+            "psql -c \"SHOW work_mem;\"",
+            "psql -c \"SELECT d.datname, s.setconfig FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase;\"",
+            "psql -c \"ALTER DATABASE postgres RESET work_mem;\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "tabTitle": "4: Databases & Tables",
+      "title": "Lab 4: Create a database, a schema and tables",
+      "description": "This lab creates the database <strong>shop</strong> that the following labs use: customers and their orders, in the schema <strong>sales</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • Create a database",
+          "tag": "createdb",
+          "explanation": "<code>createdb</code> is a wrapper around <code>CREATE DATABASE</code>. A new database is a copy of <code>template1</code>.",
+          "commands": [
+            "createdb shop",
+            "psql -c \"\\l shop\""
+          ]
+        },
+        {
+          "title": "Step 2 • Create a schema",
+          "tag": "CREATE SCHEMA",
+          "explanation": "A <strong>schema</strong> is a namespace inside one database. <code>search_path</code> decides which schemas are searched for unqualified names. Setting it on the database makes it the default for every new session.",
+          "commands": [
+            "psql -d shop -c \"CREATE SCHEMA sales;\"",
+            "psql -d shop -c \"ALTER DATABASE shop SET search_path = sales, public;\"",
+            "psql -d shop -c \"SHOW search_path;\"",
+            "psql -d shop -c \"\\dn\""
+          ]
+        },
+        {
+          "title": "Step 3 • Create tables",
+          "tag": "DDL",
+          "explanation": "Identity columns replace the old <code>serial</code>. <code>PRIMARY KEY</code>, <code>UNIQUE</code>, <code>NOT NULL</code>, <code>CHECK</code> and <code>REFERENCES</code> are enforced by the server.",
+          "commands": [
+            "psql -d shop -c \"CREATE TABLE customer (id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, name text NOT NULL, email text UNIQUE, country char(2) NOT NULL DEFAULT 'CZ', created date NOT NULL DEFAULT current_date);\"",
+            "psql -d shop -c \"CREATE TABLE orders (id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, customer_id integer NOT NULL REFERENCES customer(id), order_date date NOT NULL, status text NOT NULL CHECK (status IN ('new','paid','shipped','cancelled')), amount numeric(10,2) NOT NULL);\""
+          ]
+        },
+        {
+          "title": "Step 4 • Describe objects",
+          "tag": "\\d",
+          "explanation": "The backslash commands of psql are shortcuts for catalog queries. <code>\\d</code> describes one object, <code>\\dt</code> lists tables, <code>+</code> adds sizes and details.",
+          "commands": [
+            "psql -d shop -c \"\\dt\"",
+            "psql -d shop -c \"\\d customer\"",
+            "psql -d shop -c \"\\d+ orders\""
+          ]
+        },
+        {
+          "title": "Step 5 • Constraints at work",
+          "tag": "errors",
+          "explanation": "The server rejects rows that violate a constraint; SQLSTATE class <code>23</code> is an integrity violation. These three statements <strong>fail on purpose</strong>: a missing parent row (foreign key), a missing mandatory value (NOT NULL) and an invalid status (CHECK).",
+          "commands": [
+            "psql -d shop -c \"INSERT INTO orders(customer_id, order_date, status, amount) VALUES (1, current_date, 'new', 10);\"",
+            "psql -d shop -c \"INSERT INTO customer(email) VALUES ('nobody@example.com');\"",
+            "psql -d shop -c \"INSERT INTO orders(customer_id, order_date, status, amount) VALUES (1, current_date, 'lost', 10);\""
+          ]
+        },
+        {
+          "title": "Step 6 • Change a table",
+          "tag": "ALTER TABLE",
+          "explanation": "Most <code>ALTER TABLE</code> changes are quick catalog operations. Adding a column with a constant default does not rewrite the table (PostgreSQL 11+). The column is removed again.",
+          "commands": [
+            "psql -d shop -c \"ALTER TABLE customer ADD COLUMN vip boolean NOT NULL DEFAULT false;\"",
+            "psql -d shop -c \"\\d customer\"",
+            "psql -d shop -c \"ALTER TABLE customer DROP COLUMN vip;\"",
+            "psql -d shop -c \"COMMENT ON TABLE customer IS 'Customers of the lab shop';\"",
+            "psql -d shop -c \"\\dt+ customer\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p5",
+      "tabTitle": "5: Sample Data",
+      "title": "Lab 5: Generate sample data and query it",
+      "description": "<code>generate_series</code> produces rows on the fly, so 1 000 customers and 200 000 orders are created in a second. The data is the base for all following labs.",
+      "steps": [
+        {
+          "title": "Step 1 • Customers",
+          "tag": "INSERT ... SELECT",
+          "explanation": "<code>INSERT ... SELECT</code> loads a whole result set. <code>(ARRAY[...])[n]</code> picks a country by position. The ids are given explicitly (allowed for <code>GENERATED BY DEFAULT</code>), so <code>setval</code> moves the identity sequence behind them.",
+          "commands": [
+            "psql -d shop -c \"INSERT INTO customer(id, name, email, country) SELECT g, 'Customer ' || g, 'user' || g || '@example.com', (ARRAY['CZ','DE','SK','PL','AT'])[1 + g % 5] FROM generate_series(1, 1000) g;\"",
+            "psql -d shop -c \"SELECT setval(pg_get_serial_sequence('customer', 'id'), 1000);\"",
+            "psql -d shop -c \"SELECT country, count(*) FROM customer GROUP BY country ORDER BY 1;\""
+          ]
+        },
+        {
+          "title": "Step 2 • Orders",
+          "tag": "bulk load",
+          "explanation": "200 000 orders spread over about two years, four statuses and random amounts. The load takes about a second.",
+          "commands": [
+            "psql -d shop -c \"\\timing on\" -c \"INSERT INTO orders(customer_id, order_date, status, amount) SELECT 1 + (random() * 999)::int, date '2024-01-01' + (random() * 700)::int, (ARRAY['new','paid','shipped','cancelled'])[1 + (random() * 3)::int], round((random() * 500)::numeric, 2) FROM generate_series(1, 200000);\"",
+            "psql -d shop -c \"SELECT count(*) FROM orders;\""
+          ]
+        },
+        {
+          "title": "Step 3 • Aggregates and joins",
+          "tag": "SELECT",
+          "explanation": "A join with <code>GROUP BY</code> and an <code>ORDER BY</code> on an aggregate - the kind of query the next labs tune.",
+          "commands": [
+            "psql -d shop -c \"SELECT c.country, count(*) AS orders, round(sum(o.amount)) AS total FROM orders o JOIN customer c ON c.id = o.customer_id GROUP BY c.country ORDER BY total DESC;\"",
+            "psql -d shop -c \"SELECT status, count(*), round(avg(amount), 2) AS avg_amount FROM orders GROUP BY status ORDER BY 2 DESC;\""
+          ]
+        },
+        {
+          "title": "Step 4 • Window functions and CTEs",
+          "tag": "analytics",
+          "explanation": "A CTE (<code>WITH</code>) names an intermediate result; <code>row_number() OVER</code> ranks rows inside a group without collapsing them.",
+          "commands": [
+            "psql -d shop -c \"WITH t AS (SELECT customer_id, sum(amount) AS total FROM orders GROUP BY 1) SELECT c.name, t.total, rank() OVER (ORDER BY t.total DESC) AS rnk FROM t JOIN customer c ON c.id = t.customer_id ORDER BY rnk LIMIT 5;\"",
+            "psql -d shop -c \"SELECT date_trunc('month', order_date)::date AS month, count(*), sum(count(*)) OVER (ORDER BY date_trunc('month', order_date)::date) AS running FROM orders GROUP BY 1 ORDER BY 1 LIMIT 6;\""
+          ]
+        },
+        {
+          "title": "Step 5 • Update statistics",
+          "tag": "ANALYZE",
+          "explanation": "After a bulk load, <code>ANALYZE</code> refreshes the planner statistics (autovacuum would do it later). Row counts in <code>pg_class</code> are estimates from these statistics.",
+          "commands": [
+            "psql -d shop -c \"ANALYZE;\"",
+            "psql -d shop -c \"SELECT relname, reltuples::bigint AS est_rows, relpages FROM pg_class WHERE relnamespace = 'sales'::regnamespace AND relkind = 'r';\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p6",
+      "tabTitle": "6: psql Survival",
+      "title": "Lab 6: Working efficiently with psql",
+      "description": "psql is more than a SQL prompt: meta-commands, output formats and variables make it a good scripting tool. Every command below also works inside an interactive session.",
+      "steps": [
+        {
+          "title": "Step 1 • Interactive session",
+          "tag": "psql",
+          "explanation": "Start an interactive session in the database <code>shop</code>. Inside it the prompt shows the database name; a statement ends with <code>;</code>. Leave with <code>\\q</code> or Ctrl+D.",
+          "commands": [
+            "psql -d shop",
+            "SELECT count(*) FROM customer;",
+            "\\q"
+          ]
+        },
+        {
+          "title": "Step 2 • Meta-commands",
+          "tag": "\\d family",
+          "explanation": "<code>\\dt</code> tables, <code>\\di</code> indexes, <code>\\df</code> functions, <code>\\dn</code> schemas, <code>\\db</code> tablespaces, <code>\\du</code> roles, <code>\\dx</code> extensions, <code>\\dp</code> privileges, <code>\\l</code> databases. <code>\\?</code> lists all of them, <code>\\h</code> is the SQL help.",
+          "commands": [
+            "psql -d shop -c \"\\dt+\"",
+            "psql -d shop -c \"\\di\"",
+            "psql -d shop -c \"\\df+ now\"",
+            "psql -d shop -c \"\\h CREATE INDEX\""
+          ]
+        },
+        {
+          "title": "Step 3 • Output formats",
+          "tag": "-x -A -t --csv",
+          "explanation": "Expanded output (<code>-x</code>) prints one column per line; <code>-A -t</code> gives bare values for scripts; <code>--csv</code> and <code>-H</code> (HTML) are built in.",
+          "commands": [
+            "psql -x -d shop -c \"SELECT * FROM customer WHERE id = 1;\"",
+            "psql -d shop -At -c \"SELECT count(*) FROM orders\"",
+            "psql -d shop --csv -c \"SELECT id, name, country FROM customer LIMIT 3\"",
+            "psql -d shop -H -c \"SELECT id, name FROM customer LIMIT 2\""
+          ]
+        },
+        {
+          "title": "Step 4 • Timing and repeating",
+          "tag": "\\timing",
+          "explanation": "<code>\\timing</code> prints the elapsed time of each statement. <code>\\watch</code> repeats a statement (here 3 times every second, interrupted by <code>\\q</code> in a real session - in <code>-c</code> mode use it interactively).",
+          "commands": [
+            "psql -d shop -c \"\\timing on\" -c \"SELECT count(*) FROM orders;\" -c \"SELECT count(*) FROM orders WHERE status = 'paid';\""
+          ]
+        },
+        {
+          "title": "Step 5 • Variables and the last query",
+          "tag": "\\set \\gset",
+          "explanation": "psql variables are expanded with <code>:name</code>, quoted with <code>:'name'</code>; expansion works in scripts and piped input, <strong>not</strong> in <code>-c</code> strings. <code>\\gset</code> stores a result in variables. <code>\\conninfo</code>, <code>\\encoding</code> and <code>\\pset</code> report or change client settings.",
+          "commands": [
+            "echo \"SELECT count(*) FROM customer WHERE country = :'c'\" | psql -d shop -v c=CZ",
+            "psql -d shop -c \"\\pset\" | head -12"
+          ]
+        },
+        {
+          "title": "Step 6 • Scripts and the history",
+          "tag": "-f -o",
+          "explanation": "<code>-f</code> runs a file, <code>-o</code> writes results to a file, <code>-c</code> runs one command. <code>~/.psqlrc</code> (already prepared in this container) sets the defaults: <code>\\x auto</code> and a visible NULL marker.",
+          "commands": [
+            "cat ~/.psqlrc",
+            "echo 'SELECT current_date AS today, version();' > /tmp/hello.sql && psql -d shop -f /tmp/hello.sql -o /tmp/hello.out && cat /tmp/hello.out"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p7",
+      "tabTitle": "7: Indexes & EXPLAIN",
+      "title": "Lab 7: Indexes and the query planner",
+      "description": "The planner chooses between a sequential scan, an index scan and a bitmap scan using the <strong>statistics</strong> and the <strong>cost model</strong>. <code>EXPLAIN</code> shows the plan, <code>EXPLAIN ANALYZE</code> executes it and adds the real times.",
+      "steps": [
+        {
+          "title": "Step 1 • Plan without an index",
+          "tag": "EXPLAIN",
+          "explanation": "Only the primary key is indexed, so a search on <code>customer_id</code> reads the whole table (<em>Seq Scan</em>). The cost is a unit-less estimate: <code>cost=startup..total</code>.",
+          "commands": [
+            "psql -d shop -c \"EXPLAIN SELECT * FROM orders WHERE customer_id = 42;\"",
+            "psql -d shop -c \"\\di\""
+          ]
+        },
+        {
+          "title": "Step 2 • Create an index",
+          "tag": "CREATE INDEX",
+          "explanation": "The default index type is the <strong>B-tree</strong>. After the index exists, the same query uses it. <code>CONCURRENTLY</code> avoids blocking writers on a busy table (not needed here).",
+          "commands": [
+            "psql -d shop -c \"\\timing on\" -c \"CREATE INDEX orders_customer_idx ON orders(customer_id);\"",
+            "psql -d shop -c \"EXPLAIN SELECT * FROM orders WHERE customer_id = 42;\""
+          ]
+        },
+        {
+          "title": "Step 3 • EXPLAIN ANALYZE",
+          "tag": "ANALYZE, BUFFERS",
+          "explanation": "<code>ANALYZE</code> really runs the statement (wrap data-changing ones in a transaction you roll back). <code>BUFFERS</code> shows pages found in <em>shared buffers</em> (hit) or read from outside (read). Compare estimated <code>rows</code> with <code>actual rows</code>.",
+          "commands": [
+            "psql -d shop -c \"EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM orders WHERE customer_id = 42;\"",
+            "psql -d shop -c \"EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM orders WHERE status = 'paid';\""
+          ]
+        },
+        {
+          "title": "Step 4 • Join plans",
+          "tag": "Hash / Nested Loop",
+          "explanation": "Join methods: <em>Nested Loop</em> (few rows), <em>Hash Join</em> (large unsorted sets), <em>Merge Join</em> (sorted sets). The planner picks by estimated cost.",
+          "commands": [
+            "psql -d shop -c \"EXPLAIN SELECT c.name, o.amount FROM customer c JOIN orders o ON o.customer_id = c.id WHERE c.id = 7;\"",
+            "psql -d shop -c \"EXPLAIN SELECT c.country, sum(o.amount) FROM customer c JOIN orders o ON o.customer_id = c.id GROUP BY c.country;\""
+          ]
+        },
+        {
+          "title": "Step 5 • Partial and expression indexes",
+          "tag": "WHERE / function",
+          "explanation": "A <strong>partial</strong> index covers only the rows of interest and is much smaller. An <strong>expression</strong> index serves queries that use the same expression.",
+          "commands": [
+            "psql -d shop -c \"CREATE INDEX orders_new_idx ON orders(order_date) WHERE status = 'new';\"",
+            "psql -d shop -c \"CREATE INDEX customer_lower_email_idx ON customer(lower(email));\"",
+            "psql -d shop -c \"EXPLAIN SELECT * FROM orders WHERE status = 'new' AND order_date >= '2025-06-01';\"",
+            "psql -d shop -c \"EXPLAIN SELECT * FROM customer WHERE lower(email) = 'user5@example.com';\"",
+            "psql -d shop -c \"\\di+\""
+          ]
+        },
+        {
+          "title": "Step 6 • Are the indexes used?",
+          "tag": "pg_stat_user_indexes",
+          "explanation": "<code>idx_scan</code> counts the scans of each index since the statistics reset. Indexes with <code>idx_scan = 0</code> only cost write time and space.",
+          "commands": [
+            "psql -d shop -c \"SELECT relname, indexrelname, idx_scan, pg_size_pretty(pg_relation_size(indexrelid)) AS size FROM pg_stat_user_indexes ORDER BY idx_scan DESC;\""
+          ]
+        },
+        {
+          "title": "Step 7 • What the planner knows",
+          "tag": "pg_stats",
+          "explanation": "<code>pg_stats</code> holds per-column statistics from <code>ANALYZE</code>: distinct values, most common values and their frequency, correlation with the physical order.",
+          "commands": [
+            "psql -d shop -c \"SELECT attname, n_distinct, most_common_vals, correlation FROM pg_stats WHERE tablename = 'orders' AND attname IN ('status','customer_id');\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p8",
+      "tabTitle": "8: MVCC & VACUUM",
+      "title": "Lab 8: MVCC, dead tuples and VACUUM",
+      "description": "PostgreSQL never overwrites a row: an <code>UPDATE</code> writes a <strong>new row version</strong> and marks the old one as dead. Readers never block writers. <strong>VACUUM</strong> later reclaims the dead versions.",
+      "steps": [
+        {
+          "title": "Step 1 • Hidden system columns",
+          "tag": "ctid xmin xmax",
+          "explanation": "<code>ctid</code> is the physical address (page, item), <code>xmin</code> the transaction that created the version, <code>xmax</code> the one that deleted or locked it.",
+          "commands": [
+            "psql -d shop -c \"SELECT ctid, xmin, xmax, id, name FROM customer ORDER BY id LIMIT 3;\"",
+            "psql -d shop -c \"SELECT txid_current();\""
+          ]
+        },
+        {
+          "title": "Step 2 • An UPDATE creates a new version",
+          "tag": "UPDATE",
+          "explanation": "After the update, the row has a new <code>ctid</code> and a new <code>xmin</code>. The old version is still in the page until VACUUM removes it.",
+          "commands": [
+            "psql -d shop -c \"UPDATE customer SET name = 'Renamed customer' WHERE id = 1;\"",
+            "psql -d shop -c \"SELECT ctid, xmin, xmax, id, name FROM customer WHERE id = 1;\""
+          ]
+        },
+        {
+          "title": "Step 3 • Dead tuples",
+          "tag": "pg_stat_user_tables",
+          "explanation": "A bulk update of 50 000 orders leaves 50 000 dead versions. Table statistics are updated asynchronously, hence the short sleep.",
+          "commands": [
+            "psql -d shop -c \"UPDATE orders SET amount = amount + 1 WHERE id <= 50000;\"",
+            "psql -d shop -c \"SELECT pg_sleep(1);\"",
+            "psql -d shop -c \"SELECT relname, n_live_tup, n_dead_tup, last_autovacuum FROM pg_stat_user_tables WHERE relname = 'orders';\"",
+            "psql -d shop -c \"SELECT pg_size_pretty(pg_table_size('orders')) AS table_size;\""
+          ]
+        },
+        {
+          "title": "Step 4 • Look inside the pages",
+          "tag": "pgstattuple",
+          "explanation": "The contrib extension <code>pgstattuple</code> scans a table and reports live, dead and free space exactly (<code>dead_tuple_percent</code>).",
+          "commands": [
+            "psql -d shop -c \"CREATE EXTENSION IF NOT EXISTS pgstattuple SCHEMA public;\"",
+            "psql -d shop -c \"SELECT table_len, tuple_count, dead_tuple_count, round(dead_tuple_percent::numeric, 1) AS dead_pct, free_space FROM pgstattuple('orders');\""
+          ]
+        },
+        {
+          "title": "Step 5 • VACUUM",
+          "tag": "VACUUM VERBOSE",
+          "explanation": "Plain <code>VACUUM</code> marks the space of dead rows as reusable inside the table file; it does <strong>not</strong> shrink the file and does not block normal work. <code>VACUUM FULL</code> rewrites the table (exclusive lock) and returns space to the OS.",
+          "commands": [
+            "psql -d shop -c \"VACUUM (VERBOSE) orders;\"",
+            "psql -d shop -c \"SELECT pg_size_pretty(pg_table_size('orders')) AS table_size, n_dead_tup FROM pg_stat_user_tables WHERE relname = 'orders';\"",
+            "psql -d shop -c \"VACUUM FULL orders;\"",
+            "psql -d shop -c \"SELECT pg_size_pretty(pg_table_size('orders')) AS table_size;\""
+          ]
+        },
+        {
+          "title": "Step 6 • Autovacuum",
+          "tag": "autovacuum",
+          "explanation": "The <strong>autovacuum launcher</strong> starts workers that vacuum and analyze tables automatically. A table is vacuumed when dead rows exceed <code>threshold + scale_factor x rows</code> (50 + 20 %).",
+          "commands": [
+            "psql -d shop -c \"SELECT name, setting FROM pg_settings WHERE name LIKE 'autovacuum%' AND name NOT LIKE '%cost%' ORDER BY name;\"",
+            "psql -d shop -c \"SELECT relname, last_vacuum, last_autovacuum, last_analyze, autovacuum_count FROM pg_stat_user_tables ORDER BY relname;\""
+          ]
+        },
+        {
+          "title": "Step 7 • Transaction ID age",
+          "tag": "age()",
+          "explanation": "Transaction ids are 32 bit and wrap around; VACUUM <em>freezes</em> old rows to prevent that. <code>age(datfrozenxid)</code> must stay far below 2 billion; autovacuum forces a freeze at <code>autovacuum_freeze_max_age</code> (200 million).",
+          "commands": [
+            "psql -d shop -c \"SELECT datname, age(datfrozenxid) AS xid_age FROM pg_database ORDER BY 2 DESC;\"",
+            "psql -d shop -c \"SHOW autovacuum_freeze_max_age;\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p9",
+      "tabTitle": "9: Transactions & Locks",
+      "title": "Lab 9: Transactions, isolation and locks (two terminals)",
+      "description": "Several steps need <strong>two sessions</strong>: one terminal holds a lock, the other one observes or collides with it. The text of each step says in which terminal (T1 top, T2 bottom) to run it.",
+      "splitTerminal": true,
+      "steps": [
+        {
+          "title": "Step 1 • Rollback",
+          "tag": "BEGIN / ROLLBACK",
+          "targetTerminal": 1,
+          "explanation": "Every statement is its own transaction (autocommit) unless <code>BEGIN</code> is used. DDL is transactional in PostgreSQL too. The delete is visible inside the transaction only and is undone by <code>ROLLBACK</code>.",
+          "commands": [
+            "psql -d shop -c \"BEGIN\" -c \"DELETE FROM orders WHERE id <= 10\" -c \"SELECT count(*) AS inside_tx FROM orders\" -c \"ROLLBACK\" -c \"SELECT count(*) AS after_rollback FROM orders\""
+          ]
+        },
+        {
+          "title": "Step 2 • Snapshot isolation - session T1",
+          "tag": "REPEATABLE READ",
+          "targetTerminal": 1,
+          "explanation": "The default level is <strong>READ COMMITTED</strong>: each statement sees what was committed before it started. <strong>REPEATABLE READ</strong> uses one snapshot for the whole transaction. T1 counts, sleeps 15 s, counts again. Start it, then immediately run step 3 in T2.",
+          "commands": [
+            "psql -d shop -c \"BEGIN ISOLATION LEVEL REPEATABLE READ\" -c \"SELECT count(*) AS first_count FROM customer\" -c \"SELECT pg_sleep(15)\" -c \"SELECT count(*) AS second_count FROM customer\" -c \"COMMIT\""
+          ]
+        },
+        {
+          "title": "Step 3 • Snapshot isolation - session T2",
+          "tag": "INSERT",
+          "targetTerminal": 2,
+          "explanation": "A concurrent insert, committed during T1's sleep. T1 does <strong>not</strong> see it in its second count; a new query afterwards does. (Replace <code>REPEATABLE READ</code> by <code>READ COMMITTED</code> in step 2 and the second count changes.)",
+          "commands": [
+            "psql -d shop -c \"INSERT INTO customer(name, email, country) VALUES ('Late customer', 'late@example.com', 'CZ');\"",
+            "psql -d shop -c \"SELECT count(*) FROM customer;\"",
+            "psql -d shop -c \"DELETE FROM customer WHERE email = 'late@example.com';\""
+          ]
+        },
+        {
+          "title": "Step 4 • Hold a row lock - T1",
+          "tag": "row lock",
+          "targetTerminal": 1,
+          "explanation": "T1 updates a row and keeps the transaction open for 60 s. The row is locked until <code>COMMIT</code>; readers are not blocked, other writers of that row are.",
+          "commands": [
+            "psql -d shop -c \"BEGIN\" -c \"UPDATE customer SET name = 'Locked by T1' WHERE id = 2\" -c \"SELECT pg_sleep(60)\" -c \"COMMIT\""
+          ]
+        },
+        {
+          "title": "Step 5 • Collide with it - T2",
+          "tag": "lock wait",
+          "targetTerminal": 2,
+          "explanation": "T2 starts an update of the same row in the background (<code>&amp;</code>). It waits. Then the monitoring queries show the waiter, the blocker (<code>pg_blocking_pids</code>) and the lock. Finally <code>wait</code> returns when T1 commits.",
+          "commands": [
+            "psql -d shop -c \"UPDATE customer SET name = 'Waiting for T1' WHERE id = 2\" &",
+            "psql -d shop -c \"SELECT pid, wait_event_type, wait_event, state, pg_blocking_pids(pid) AS blocked_by, left(query, 50) AS query FROM pg_stat_activity WHERE datname = 'shop' AND pid <> pg_backend_pid();\"",
+            "psql -d shop -c \"SELECT locktype, mode, granted, pid FROM pg_locks WHERE relation = 'sales.customer'::regclass ORDER BY granted, pid;\"",
+            "wait"
+          ]
+        },
+        {
+          "title": "Step 6 • Deadlock - T1",
+          "tag": "deadlock",
+          "targetTerminal": 1,
+          "explanation": "T1 locks row 10, sleeps 5 s, then wants row 11. Start it and immediately run step 7 in T2, which does the opposite. Each waits for the other.",
+          "commands": [
+            "psql -d shop -c \"BEGIN\" -c \"UPDATE customer SET name = 'T1' WHERE id = 10\" -c \"SELECT pg_sleep(5)\" -c \"UPDATE customer SET name = 'T1' WHERE id = 11\" -c \"COMMIT\""
+          ]
+        },
+        {
+          "title": "Step 7 • Deadlock - T2",
+          "tag": "deadlock_timeout",
+          "targetTerminal": 2,
+          "explanation": "After <code>deadlock_timeout</code> (1 s) the server detects the cycle and aborts <strong>one</strong> of the transactions with <code>ERROR: deadlock detected</code>; the other one proceeds. The details are in the server log.",
+          "commands": [
+            "psql -d shop -c \"BEGIN\" -c \"UPDATE customer SET name = 'T2' WHERE id = 11\" -c \"SELECT pg_sleep(5)\" -c \"UPDATE customer SET name = 'T2' WHERE id = 10\" -c \"COMMIT\"",
+            "grep -B1 -A5 'deadlock detected' $PGDATA/log/postgresql.log | tail -9"
+          ]
+        },
+        {
+          "title": "Step 8 • Do not wait - T1 then T2",
+          "tag": "NOWAIT / lock_timeout",
+          "targetTerminal": 1,
+          "explanation": "Applications rarely want to wait forever. <code>NOWAIT</code>, <code>SKIP LOCKED</code> and <code>lock_timeout</code> give up or skip locked rows. First start the holder in T1 (first command), then run the T2 commands.",
+          "commands": [
+            "psql -d shop -c \"BEGIN\" -c \"UPDATE customer SET name = 'Locked by T1' WHERE id = 2\" -c \"SELECT pg_sleep(60)\" -c \"COMMIT\""
+          ]
+        },
+        {
+          "title": "Step 9 • Do not wait - T2",
+          "tag": "NOWAIT / SKIP LOCKED",
+          "targetTerminal": 2,
+          "explanation": "While T1 holds row 2: <code>lock_timeout</code> aborts after 2 s, <code>NOWAIT</code> fails at once, <code>SKIP LOCKED</code> silently skips the locked row (job-queue pattern).",
+          "commands": [
+            "psql -d shop -c \"SET lock_timeout = '2s'\" -c \"UPDATE customer SET name = 'x' WHERE id = 2\"",
+            "psql -d shop -c \"SELECT id FROM customer WHERE id IN (2,3) FOR UPDATE NOWAIT\"",
+            "psql -d shop -c \"SELECT id FROM customer WHERE id IN (2,3) FOR UPDATE SKIP LOCKED\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p10",
+      "tabTitle": "10: Storage & TOAST",
+      "title": "Lab 10: Files, pages, TOAST and tablespaces",
+      "description": "Every table and index is one or more <strong>files</strong> in the data directory, divided into <strong>8 kB pages</strong>. Large values are moved to a <strong>TOAST</strong> table. <strong>Tablespaces</strong> put objects on other directories.",
+      "steps": [
+        {
+          "title": "Step 1 • How big is it?",
+          "tag": "pg_size_pretty",
+          "explanation": "<code>pg_total_relation_size</code> includes indexes and TOAST; <code>pg_table_size</code> only the table; <code>pg_relation_size</code> only the main data file.",
+          "commands": [
+            "psql -d shop -c \"SELECT pg_size_pretty(pg_database_size('shop')) AS database_size;\"",
+            "psql -d shop -c \"SELECT relname, pg_size_pretty(pg_relation_size(oid)) AS data, pg_size_pretty(pg_indexes_size(oid)) AS indexes, pg_size_pretty(pg_total_relation_size(oid)) AS total FROM pg_class WHERE relnamespace = 'sales'::regnamespace AND relkind = 'r' ORDER BY pg_total_relation_size(oid) DESC;\"",
+            "psql -c \"\\l+\""
+          ]
+        },
+        {
+          "title": "Step 2 • The files of a table",
+          "tag": "pg_relation_filepath",
+          "explanation": "The path is <code>base/&lt;database oid&gt;/&lt;relfilenode&gt;</code>. Besides the main fork there is a <strong>free space map</strong> (<code>_fsm</code>) and a <strong>visibility map</strong> (<code>_vm</code>). A file over 1 GB is split into segments <code>.1</code>, <code>.2</code>.",
+          "commands": [
+            "psql -d shop -c \"SELECT pg_relation_filepath('orders');\"",
+            "ls -l $PGDATA/$(psql -Atd shop -c \"SELECT pg_relation_filepath('orders')\")*"
+          ]
+        },
+        {
+          "title": "Step 3 • Pages",
+          "tag": "relpages",
+          "explanation": "The block size is 8 kB. A table with N pages is N x 8 kB large. <code>reltuples</code>/<code>relpages</code> are estimates from the last <code>VACUUM</code>/<code>ANALYZE</code>.",
+          "commands": [
+            "psql -c \"SHOW block_size;\"",
+            "psql -d shop -c \"SELECT relname, relpages, reltuples::bigint, pg_size_pretty(relpages::bigint * 8192) AS size FROM pg_class WHERE relname IN ('orders','customer','orders_customer_idx');\""
+          ]
+        },
+        {
+          "title": "Step 4 • TOAST",
+          "tag": "reltoastrelid",
+          "explanation": "Values larger than about 2 kB are compressed and/or moved out of line into the table's TOAST table; the main table keeps only a pointer. Random text does not compress (stored size = length), repeated text compresses to almost nothing (<code>pg_column_size</code> shows the stored size).",
+          "commands": [
+            "psql -d shop -c \"CREATE TABLE doc (id serial PRIMARY KEY, kind text, body text);\"",
+            "psql -d shop -c \"INSERT INTO doc(kind, body) SELECT 'random', (SELECT string_agg(md5(random()::text), '') FROM generate_series(1, 5000)) FROM generate_series(1, 20);\"",
+            "psql -d shop -c \"INSERT INTO doc(kind, body) SELECT 'repeated', repeat('PostgreSQL ', 14500) FROM generate_series(1, 20);\"",
+            "psql -d shop -c \"SELECT kind, avg(length(body))::int AS chars, avg(pg_column_size(body))::int AS stored_bytes FROM doc GROUP BY kind;\"",
+            "psql -d shop -c \"SELECT reltoastrelid::regclass AS toast_table, pg_size_pretty(pg_relation_size(oid)) AS main, pg_size_pretty(pg_relation_size(reltoastrelid)) AS toast FROM pg_class WHERE relname = 'doc';\""
+          ]
+        },
+        {
+          "title": "Step 5 • A tablespace",
+          "tag": "CREATE TABLESPACE",
+          "explanation": "A tablespace is a directory outside the data directory (here the volume mounted at <code>/tblspc</code>). <code>pg_tblspc/</code> only contains a symbolic link to it. <code>ALTER TABLE ... SET TABLESPACE</code> moves a table (with a lock).",
+          "commands": [
+            "psql -c \"CREATE TABLESPACE lab_ts LOCATION '/tblspc';\"",
+            "psql -c \"\\db+\"",
+            "psql -d shop -c \"ALTER TABLE doc SET TABLESPACE lab_ts;\"",
+            "ls -l $PGDATA/pg_tblspc; ls /tblspc/*/*",
+            "psql -d shop -c \"SELECT tablename, tablespace FROM pg_tables WHERE tablename = 'doc';\""
+          ]
+        },
+        {
+          "title": "Step 6 • Clean up",
+          "tag": "DROP TABLESPACE",
+          "explanation": "A tablespace can only be dropped when it is empty.",
+          "commands": [
+            "psql -d shop -c \"DROP TABLE doc;\"",
+            "psql -c \"DROP TABLESPACE lab_ts;\"",
+            "psql -c \"\\db\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p11",
+      "tabTitle": "11: WAL & Checkpoints",
+      "title": "Lab 11: Write-ahead log and checkpoints",
+      "description": "Every change is first written to the <strong>WAL</strong> (<code>pg_wal/</code>, 16 MB segments) and flushed at <code>COMMIT</code>; the data pages are written later by a <strong>checkpoint</strong>. After a crash the server replays the WAL from the last checkpoint.",
+      "steps": [
+        {
+          "title": "Step 1 • Where is the WAL?",
+          "tag": "LSN",
+          "explanation": "The <strong>LSN</strong> (log sequence number) is a position in the WAL. The segment file name encodes timeline and position.",
+          "commands": [
+            "psql -d shop -c \"SELECT pg_current_wal_lsn() AS lsn, pg_walfile_name(pg_current_wal_lsn()) AS segment;\"",
+            "ls -l $PGDATA/pg_wal | head"
+          ]
+        },
+        {
+          "title": "Step 2 • Measure WAL volume",
+          "tag": "pg_wal_lsn_diff",
+          "explanation": "Take the LSN before and after a statement; the difference in bytes is the WAL it generated. The shell variable keeps the first value.",
+          "commands": [
+            "L0=$(psql -Atd shop -c 'SELECT pg_current_wal_lsn()')",
+            "psql -d shop -c \"UPDATE orders SET amount = amount + 1 WHERE id <= 20000;\"",
+            "psql -d shop -c \"SELECT pg_size_pretty(pg_current_wal_lsn() - '$L0'::pg_lsn) AS wal_generated\""
+          ]
+        },
+        {
+          "title": "Step 3 • Read the WAL",
+          "tag": "pg_waldump",
+          "explanation": "<code>pg_waldump</code> decodes WAL records: resource manager (Heap, Btree, Transaction ...), record type and block references. <code>--stats</code> summarises by type. Messages about the end of the file at the end are normal for the segment in use.",
+          "commands": [
+            "pg_waldump --stats $PGDATA/pg_wal/$(psql -Atc \"SELECT pg_walfile_name(pg_current_wal_lsn())\") 2>&1 | head -25"
+          ]
+        },
+        {
+          "title": "Step 4 • Checkpoints",
+          "tag": "CHECKPOINT",
+          "explanation": "A checkpoint writes all dirty pages to disk and records its position in <code>pg_control</code>. It runs every <code>checkpoint_timeout</code> (5 min) or when <code>max_wal_size</code> is reached; <code>CHECKPOINT</code> forces one. The server log shows it because <code>log_checkpoints</code> is on.",
+          "commands": [
+            "psql -c \"CHECKPOINT;\"",
+            "psql -c \"SELECT num_timed, num_requested, write_time, sync_time, buffers_written FROM pg_stat_checkpointer;\"",
+            "pg_controldata $PGDATA | grep -i checkpoint | head -8",
+            "grep -i 'checkpoint' $PGDATA/log/postgresql.log | tail -3"
+          ]
+        },
+        {
+          "title": "Step 5 • WAL settings",
+          "tag": "wal_level",
+          "explanation": "<code>wal_level=replica</code> allows archiving and streaming replication; <code>logical</code> adds logical decoding. <code>fsync</code>, <code>full_page_writes</code> and <code>synchronous_commit</code> trade safety for speed - keep <code>fsync</code> on.",
+          "commands": [
+            "psql -c \"SELECT name, setting, unit FROM pg_settings WHERE name IN ('wal_level','max_wal_size','min_wal_size','checkpoint_timeout','fsync','full_page_writes','synchronous_commit','wal_segment_size','archive_mode') ORDER BY name;\""
+          ]
+        },
+        {
+          "title": "Step 6 • WAL archiving",
+          "tag": "archive_command",
+          "explanation": "This container archives every completed segment to <code>/backup/wal</code> (needed for point-in-time recovery in Lab 13). <code>pg_switch_wal()</code> closes the current segment so that it is archived now.",
+          "commands": [
+            "psql -c \"SELECT pg_switch_wal();\"",
+            "sleep 3",
+            "psql -c \"SELECT archived_count, last_archived_wal, failed_count FROM pg_stat_archiver;\"",
+            "ls -l /backup/wal | tail -4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p12",
+      "tabTitle": "12: Logical Backup",
+      "title": "Lab 12: Logical backup with pg_dump and pg_restore",
+      "description": "<code>pg_dump</code> exports <strong>one database</strong> as SQL or in an archive format; it takes a consistent snapshot while the database stays fully usable. Backups go to <code>/backup</code> (a separate volume).",
+      "steps": [
+        {
+          "title": "Step 1 • Dump formats",
+          "tag": "pg_dump -F",
+          "explanation": "<strong>-Fp</strong> plain SQL (restore with psql), <strong>-Fc</strong> custom (compressed, selective restore with pg_restore), <strong>-Fd</strong> directory (parallel dump and restore with <code>-j</code>), <strong>-Ft</strong> tar.",
+          "commands": [
+            "pg_dump -d shop -Fc -f /backup/shop.dump",
+            "ls -lh /backup/shop.dump"
+          ]
+        },
+        {
+          "title": "Step 2 • Read a dump",
+          "tag": "pg_restore -l",
+          "explanation": "<code>pg_restore -l</code> lists the table of contents of an archive. That list can be edited and fed back with <code>-L</code> to restore selected objects only.",
+          "commands": [
+            "pg_restore -l /backup/shop.dump | head -25"
+          ]
+        },
+        {
+          "title": "Step 3 • Schema only / one table",
+          "tag": "-s -t",
+          "explanation": "<code>-s</code> exports the DDL only, <code>-t</code> selects tables, <code>--data-only</code> the rows. Plain SQL can be read and edited with any tool.",
+          "commands": [
+            "pg_dump -d shop -s | head -30",
+            "pg_dump -d shop -t sales.customer --data-only --inserts | head -8"
+          ]
+        },
+        {
+          "title": "Step 4 • Restore into a new database",
+          "tag": "pg_restore",
+          "explanation": "Restore needs an existing empty database (or <code>-C</code> to create it). <code>-j</code> loads tables and builds indexes in parallel. Note: the <code>search_path</code> set with <code>ALTER DATABASE</code> in Lab 4 is a database-level setting and is <strong>not</strong> part of the dump, so the copy needs the schema name <code>sales.</code>.",
+          "commands": [
+            "createdb shop_copy",
+            "pg_restore -d shop_copy -j 2 /backup/shop.dump",
+            "psql -d shop_copy -c \"SELECT count(*) AS customers, (SELECT count(*) FROM sales.orders) AS orders FROM sales.customer;\""
+          ]
+        },
+        {
+          "title": "Step 5 • Parallel directory dump",
+          "tag": "-Fd -j",
+          "explanation": "The directory format dumps several tables at the same time. The dump is consistent because all workers share one snapshot.",
+          "commands": [
+            "pg_dump -d shop -Fd -j 2 -f /backup/shop_dir",
+            "ls -lh /backup/shop_dir | head",
+            "du -sh /backup/shop_dir"
+          ]
+        },
+        {
+          "title": "Step 6 • Global objects",
+          "tag": "pg_dumpall -g",
+          "explanation": "<code>pg_dump</code> does not dump roles and tablespaces because they belong to the cluster. <code>pg_dumpall --globals-only</code> exports them; restore them <em>before</em> the databases.",
+          "commands": [
+            "pg_dumpall --globals-only | head -20"
+          ]
+        },
+        {
+          "title": "Step 7 • Clean up",
+          "tag": "dropdb",
+          "explanation": "Remove the test copy and the directory dump; keep <code>shop.dump</code>.",
+          "commands": [
+            "dropdb shop_copy",
+            "rm -rf /backup/shop_dir",
+            "ls -lh /backup"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p13",
+      "tabTitle": "13: Base Backup & PITR",
+      "title": "Lab 13: Physical backup and point-in-time recovery",
+      "description": "A <strong>base backup</strong> copies the whole cluster; the archived <strong>WAL</strong> (Lab 11) then allows recovery to <em>any moment after the backup</em>. The restore is done into a second data directory and started on port 5433, so the running server is not touched.",
+      "steps": [
+        {
+          "title": "Step 1 • Take a base backup",
+          "tag": "pg_basebackup",
+          "explanation": "<code>-Xs</code> streams the WAL needed for consistency into the backup, <code>-c fast</code> forces an immediate checkpoint, <code>-P</code> shows progress. The server stays online.",
+          "commands": [
+            "rm -rf /backup/base1",
+            "pg_basebackup -D /backup/base1 -Fp -Xs -c fast -P",
+            "du -sh /backup/base1"
+          ]
+        },
+        {
+          "title": "Step 2 • Verify it",
+          "tag": "pg_verifybackup",
+          "explanation": "<code>backup_manifest</code> lists every file with a checksum; <code>backup_label</code> says where recovery must start.",
+          "commands": [
+            "pg_verifybackup /backup/base1",
+            "head -4 /backup/base1/backup_label",
+            "ls /backup/base1"
+          ]
+        },
+        {
+          "title": "Step 3 • Create data, remember the time, make a mistake",
+          "tag": "disaster",
+          "explanation": "After the backup, a table is created. The exact time before the mistake is stored in <code>PITR_TS</code>; then the table is dropped - the mistake. The last command archives the WAL that contains all of this.",
+          "commands": [
+            "psql -d shop -c \"CREATE TABLE pitr_demo AS SELECT g AS id, 'before the mistake' AS note FROM generate_series(1, 5) g;\"",
+            "sleep 2; export PITR_TS=\"$(psql -Atd shop -c 'SELECT clock_timestamp()')\"; echo $PITR_TS",
+            "sleep 2; psql -d shop -c \"DROP TABLE pitr_demo\"",
+            "psql -d shop -c \"SELECT pg_switch_wal();\"",
+            "sleep 3; ls /backup/wal | tail -3"
+          ]
+        },
+        {
+          "title": "Step 4 • Restore to a second directory",
+          "tag": "recovery.signal",
+          "explanation": "Copy the base backup, create <code>recovery.signal</code> and tell the server how to fetch archived WAL (<code>restore_command</code>) and where to stop (<code>recovery_target_time</code>). <code>promote</code> opens the database for writes at that point.",
+          "commands": [
+            "rm -rf /tmp/restore; cp -a /backup/base1 /tmp/restore; touch /tmp/restore/recovery.signal",
+            "printf \"restore_command = 'cp /backup/wal/%%f %%p'\\nrecovery_target_time = '$PITR_TS'\\nrecovery_target_action = 'promote'\\n\" >> /tmp/restore/postgresql.auto.conf; tail -3 /tmp/restore/postgresql.auto.conf"
+          ]
+        },
+        {
+          "title": "Step 5 • Start the restored server",
+          "tag": "pg_ctl start",
+          "explanation": "A second instance on port 5433 with its socket in <code>/tmp</code>; archiving is switched off so it cannot write into the archive of the original server. The log shows the replay of the archived WAL, the stop at the target and the new <strong>timeline</strong>. The dropped table is back.",
+          "commands": [
+            "pg_ctl -D /tmp/restore -o \"-p 5433 -c unix_socket_directories=/tmp -c archive_mode=off\" -w -l /tmp/restore.log start",
+            "psql -h /tmp -p 5433 -d shop -c \"SELECT * FROM pitr_demo\"",
+            "grep -E 'recovery stopping|selected new timeline|archive recovery complete' /tmp/restore.log"
+          ]
+        },
+        {
+          "title": "Step 6 • Clean up",
+          "tag": "pg_ctl stop",
+          "explanation": "Stop and delete the restored instance. The original server never lost its (dropped) state: the table is still gone there.",
+          "commands": [
+            "pg_ctl -D /tmp/restore stop -m fast",
+            "rm -rf /tmp/restore /tmp/restore.log",
+            "psql -d shop -c \"SELECT to_regclass('pitr_demo') AS pitr_demo_in_original;\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p14",
+      "tabTitle": "14: Users & Privileges",
+      "title": "Lab 14: Roles, privileges, row-level security and pg_hba.conf",
+      "description": "Users and groups are both <strong>roles</strong>. A role with <code>LOGIN</code> is a user; privileges are granted to roles, and roles can be members of roles. Who may connect from where is decided by <strong>pg_hba.conf</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • Create roles",
+          "tag": "CREATE ROLE",
+          "explanation": "<code>readers</code> is a group (no login), <code>app_ro</code> a user that is member of it. Passwords are stored as SCRAM-SHA-256 hashes, never in clear text.",
+          "commands": [
+            "psql -c \"CREATE ROLE readers NOLOGIN;\"",
+            "psql -c \"CREATE ROLE app_ro LOGIN PASSWORD 'secret' IN ROLE readers;\"",
+            "psql -c \"\\du\"",
+            "psql -c \"SELECT rolname, left(rolpassword, 14) AS password_hash FROM pg_authid WHERE rolname = 'app_ro';\""
+          ]
+        },
+        {
+          "title": "Step 2 • Grant privileges",
+          "tag": "GRANT",
+          "explanation": "A new role can do almost nothing: it needs <code>CONNECT</code> on the database, <code>USAGE</code> on the schema and <code>SELECT</code> on the tables. Grant to the group, not to every user.",
+          "commands": [
+            "psql -d shop -c \"GRANT CONNECT ON DATABASE shop TO readers;\"",
+            "psql -d shop -c \"GRANT USAGE ON SCHEMA sales TO readers;\"",
+            "psql -d shop -c \"GRANT SELECT ON ALL TABLES IN SCHEMA sales TO readers;\"",
+            "psql -d shop -c \"\\dp sales.*\""
+          ]
+        },
+        {
+          "title": "Step 3 • Try it as app_ro",
+          "tag": "SET ROLE",
+          "explanation": "<code>SET ROLE</code> lets the superuser act as another role inside one session. Reading works, writing fails with <em>permission denied</em> (SQLSTATE 42501).",
+          "commands": [
+            "psql -d shop -c \"SET ROLE app_ro\" -c \"SELECT current_user, count(*) FROM customer GROUP BY 1\" -c \"DELETE FROM customer WHERE id = 1\" -c \"RESET ROLE\""
+          ]
+        },
+        {
+          "title": "Step 4 • Column-level privileges",
+          "tag": "GRANT (columns)",
+          "explanation": "Privileges can be limited to columns - here <code>email</code> is hidden from <code>app_ro</code> by replacing the table-wide grant.",
+          "commands": [
+            "psql -d shop -c \"REVOKE SELECT ON customer FROM readers;\"",
+            "psql -d shop -c \"GRANT SELECT (id, name, country) ON customer TO readers;\"",
+            "psql -d shop -c \"SET ROLE app_ro\" -c \"SELECT id, name FROM customer LIMIT 2\" -c \"SELECT email FROM customer LIMIT 2\" -c \"RESET ROLE\""
+          ]
+        },
+        {
+          "title": "Step 5 • Row-level security",
+          "tag": "POLICY",
+          "explanation": "A policy filters the rows a role may see. The superuser and the table owner bypass it. Here <code>app_ro</code> sees only the country given in the session variable <code>app.country</code>.",
+          "commands": [
+            "psql -d shop -c \"GRANT SELECT ON customer TO readers;\"",
+            "psql -d shop -c \"ALTER TABLE customer ENABLE ROW LEVEL SECURITY;\"",
+            "psql -d shop -c \"CREATE POLICY by_country ON customer FOR SELECT TO readers USING (country = current_setting('app.country', true));\"",
+            "psql -d shop -c \"SET ROLE app_ro\" -c \"SET app.country = 'DE'\" -c \"SELECT country, count(*) FROM customer GROUP BY 1\" -c \"RESET ROLE\""
+          ]
+        },
+        {
+          "title": "Step 6 • Who may connect?",
+          "tag": "pg_hba_file_rules",
+          "explanation": "<code>pg_hba.conf</code> is read top-down; the first matching line wins. In the container the Unix socket and <code>127.0.0.1</code> are <code>trust</code> (no password) to keep the labs simple; other addresses need a SCRAM password. <strong>Never use trust on a real server.</strong>",
+          "commands": [
+            "psql -c \"SELECT line_number, type, database, user_name, address, auth_method FROM pg_hba_file_rules;\"",
+            "psql -h 127.0.0.1 -U app_ro -d shop -c \"SELECT current_user\""
+          ]
+        },
+        {
+          "title": "Step 7 • Clean up",
+          "tag": "DROP OWNED / DROP ROLE",
+          "explanation": "<code>DROP OWNED BY</code> removes the privileges (and objects) of a role in the current database, then the role can be dropped.",
+          "commands": [
+            "psql -d shop -c \"DROP POLICY by_country ON customer;\"",
+            "psql -d shop -c \"ALTER TABLE customer DISABLE ROW LEVEL SECURITY;\"",
+            "psql -d shop -c \"REVOKE ALL ON customer FROM readers;\"",
+            "psql -d shop -c \"DROP OWNED BY readers, app_ro;\"",
+            "psql -c \"DROP ROLE app_ro, readers;\"",
+            "psql -c \"\\du\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p15",
+      "tabTitle": "15: Monitoring",
+      "title": "Lab 15: Monitoring and performance",
+      "description": "PostgreSQL collects statistics in shared memory and exposes them as <strong>pg_stat_*</strong> views. The extension <strong>pg_stat_statements</strong> (preloaded in this container) aggregates every distinct query.",
+      "steps": [
+        {
+          "title": "Step 1 • Cache hit ratio and activity",
+          "tag": "pg_stat_database",
+          "explanation": "<code>blks_hit</code> are page requests served from shared buffers, <code>blks_read</code> had to go to the OS. Transactions committed vs. rolled back and deadlocks are counted per database.",
+          "commands": [
+            "psql -c \"SELECT datname, numbackends, xact_commit, xact_rollback, round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2) AS cache_hit_pct, deadlocks FROM pg_stat_database WHERE datname = 'shop';\""
+          ]
+        },
+        {
+          "title": "Step 2 • Table access patterns",
+          "tag": "pg_stat_user_tables",
+          "explanation": "<code>seq_scan</code> vs. <code>idx_scan</code> shows tables that are read without an index; <code>n_tup_hot_upd</code> counts updates that avoided index maintenance.",
+          "commands": [
+            "psql -d shop -c \"SELECT relname, seq_scan, seq_tup_read, idx_scan, n_tup_ins, n_tup_upd, n_tup_hot_upd, n_tup_del FROM pg_stat_user_tables ORDER BY relname;\""
+          ]
+        },
+        {
+          "title": "Step 3 • pg_stat_statements",
+          "tag": "top queries",
+          "explanation": "The extension must be created once per database. <code>total_exec_time</code> finds the queries that cost the most overall, <code>mean_exec_time</code> the slowest single ones. Query texts have constants replaced by <code>$1</code>.",
+          "commands": [
+            "psql -d shop -c \"CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public;\"",
+            "psql -d shop -c \"SELECT pg_stat_statements_reset();\"",
+            "psql -d shop -c \"SELECT count(*) FROM orders WHERE status = 'paid';\"",
+            "psql -d shop -c \"SELECT calls, round(total_exec_time::numeric, 1) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms, rows, left(query, 60) AS query FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = 'shop') ORDER BY total_exec_time DESC LIMIT 5;\""
+          ]
+        },
+        {
+          "title": "Step 4 • A load test with pgbench",
+          "tag": "pgbench",
+          "explanation": "<code>pgbench</code> creates a TPC-B-like schema (<code>-i</code>, scale 5 = 500 000 rows) and runs concurrent transactions. The result is transactions per second (tps) and latency.",
+          "commands": [
+            "createdb bench",
+            "pgbench -i -s 5 bench 2>&1 | tail -3",
+            "pgbench -c 4 -j 2 -T 10 bench"
+          ]
+        },
+        {
+          "title": "Step 5 • What did the benchmark do?",
+          "tag": "pg_stat_statements",
+          "explanation": "The statistics are collected for the whole cluster, so the benchmark statements show up in the view of <code>shop</code> too (filtered by <code>dbid</code>). Then the benchmark database is dropped.",
+          "commands": [
+            "psql -d shop -c \"SELECT calls, round(mean_exec_time::numeric, 3) AS mean_ms, left(query, 70) AS query FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = 'bench') ORDER BY calls DESC LIMIT 5;\"",
+            "dropdb bench"
+          ]
+        },
+        {
+          "title": "Step 6 • Sorts that spill to disk",
+          "tag": "work_mem",
+          "explanation": "When a sort does not fit in <code>work_mem</code> it uses temporary files (<em>external merge Disk</em>). Compare the plan with a small and a large <code>work_mem</code>; <code>pg_stat_database.temp_files</code> counts such files.",
+          "commands": [
+            "psql -d shop -c \"SET work_mem = '64kB'\" -c \"EXPLAIN (ANALYZE, COSTS OFF) SELECT * FROM orders ORDER BY amount\"",
+            "psql -d shop -c \"SET work_mem = '128MB'\" -c \"EXPLAIN (ANALYZE, COSTS OFF) SELECT * FROM orders ORDER BY amount\"",
+            "psql -c \"SELECT datname, temp_files, pg_size_pretty(temp_bytes) AS temp_bytes FROM pg_stat_database WHERE datname = 'shop';\""
+          ]
+        },
+        {
+          "title": "Step 7 • Cumulative statistics reset",
+          "tag": "pg_stat_reset",
+          "explanation": "Statistics survive a restart but can be reset per database - useful before a measurement.",
+          "commands": [
+            "psql -d shop -c \"SELECT pg_stat_reset();\"",
+            "psql -c \"SELECT stats_reset FROM pg_stat_database WHERE datname = 'shop';\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p16",
+      "tabTitle": "16: Table Maintenance",
+      "title": "Lab 16: ANALYZE, REINDEX, CLUSTER, fillfactor and integrity checks",
+      "description": "Regular maintenance keeps statistics current, indexes compact and tables reasonably packed. Most of it is automatic (autovacuum); these are the manual tools.",
+      "steps": [
+        {
+          "title": "Step 1 • ANALYZE",
+          "tag": "ANALYZE",
+          "explanation": "<code>ANALYZE</code> samples the table and stores the statistics used by the planner. <code>VERBOSE</code> shows how many rows were sampled.",
+          "commands": [
+            "psql -d shop -c \"ANALYZE VERBOSE orders;\"",
+            "psql -d shop -c \"SELECT relname, last_analyze, last_autoanalyze FROM pg_stat_user_tables ORDER BY relname;\""
+          ]
+        },
+        {
+          "title": "Step 2 • REINDEX",
+          "tag": "REINDEX",
+          "explanation": "Indexes can become bloated. <code>REINDEX</code> rebuilds them; <code>CONCURRENTLY</code> does it without blocking writers.",
+          "commands": [
+            "psql -d shop -c \"SELECT pg_size_pretty(pg_relation_size('orders_customer_idx')) AS before;\"",
+            "psql -d shop -c \"REINDEX INDEX CONCURRENTLY orders_customer_idx;\"",
+            "psql -d shop -c \"SELECT pg_size_pretty(pg_relation_size('orders_customer_idx')) AS after;\""
+          ]
+        },
+        {
+          "title": "Step 3 • Physical order and CLUSTER",
+          "tag": "CLUSTER",
+          "explanation": "<code>correlation</code> near 1 means the table is stored in the order of the column; an index scan is then efficient. <code>CLUSTER</code> rewrites the table once in index order (exclusive lock; the order is not maintained afterwards).",
+          "commands": [
+            "psql -d shop -c \"SELECT attname, round(correlation::numeric, 3) AS correlation FROM pg_stats WHERE tablename = 'orders' AND attname IN ('id','customer_id');\"",
+            "psql -d shop -c \"CLUSTER orders USING orders_customer_idx;\"",
+            "psql -d shop -c \"ANALYZE orders;\"",
+            "psql -d shop -c \"SELECT attname, round(correlation::numeric, 3) AS correlation FROM pg_stats WHERE tablename = 'orders' AND attname IN ('id','customer_id');\""
+          ]
+        },
+        {
+          "title": "Step 4 • Fillfactor and HOT updates",
+          "tag": "fillfactor",
+          "explanation": "An update that changes no indexed column and finds room in the same page is a <strong>HOT</strong> update: no index entry is written. A lower <code>fillfactor</code> leaves that room. Compare the HOT percentage before and after.",
+          "commands": [
+            "psql -d shop -c \"UPDATE customer SET country = country;\"",
+            "psql -d shop -c \"SELECT pg_sleep(1);\"",
+            "psql -d shop -c \"SELECT n_tup_upd, n_tup_hot_upd, round(100.0 * n_tup_hot_upd / nullif(n_tup_upd, 0)) AS hot_pct FROM pg_stat_user_tables WHERE relname = 'customer';\"",
+            "psql -d shop -c \"ALTER TABLE customer SET (fillfactor = 60)\" -c \"VACUUM FULL customer\" -c \"SELECT pg_stat_reset()\"",
+            "psql -d shop -c \"UPDATE customer SET country = country;\"",
+            "psql -d shop -c \"SELECT pg_sleep(1);\"",
+            "psql -d shop -c \"SELECT n_tup_upd, n_tup_hot_upd, round(100.0 * n_tup_hot_upd / nullif(n_tup_upd, 0)) AS hot_pct FROM pg_stat_user_tables WHERE relname = 'customer';\""
+          ]
+        },
+        {
+          "title": "Step 5 • Integrity check",
+          "tag": "amcheck",
+          "explanation": "<code>amcheck</code> verifies the internal consistency of B-tree indexes and heap pages; <code>pg_amcheck</code> runs it over a whole database. No output means no corruption found.",
+          "commands": [
+            "psql -d shop -c \"CREATE EXTENSION IF NOT EXISTS amcheck SCHEMA public;\"",
+            "psql -d shop -c \"SELECT bt_index_check('orders_customer_idx'::regclass, true);\"",
+            "pg_amcheck -d shop --heapallindexed && echo 'amcheck: no problems found'"
+          ]
+        },
+        {
+          "title": "Step 6 • Per-table autovacuum",
+          "tag": "storage parameters",
+          "explanation": "Autovacuum can be tuned per table. A large, busy table should be vacuumed earlier than the default 20 % of changed rows.",
+          "commands": [
+            "psql -d shop -c \"ALTER TABLE orders SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.01);\"",
+            "psql -d shop -c \"SELECT relname, reloptions FROM pg_class WHERE relname IN ('orders','customer');\"",
+            "psql -d shop -c \"ALTER TABLE orders RESET (autovacuum_vacuum_scale_factor, autovacuum_analyze_scale_factor);\"",
+            "psql -d shop -c \"ALTER TABLE customer RESET (fillfactor);\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p17",
+      "tabTitle": "17: Data Movement",
+      "title": "Lab 17: COPY, \\copy, file_fdw and upsert",
+      "description": "<code>COPY</code> is the fast bulk loader and unloader. <code>COPY</code> runs <em>in the server</em> (files on the server, superuser or <code>pg_read_server_files</code>); <code>\\copy</code> is the psql command that reads and writes files on the <em>client</em>.",
+      "steps": [
+        {
+          "title": "Step 1 • Export to CSV",
+          "tag": "COPY TO",
+          "explanation": "A query can be exported directly. <code>FORMAT csv, HEADER</code> writes a header line.",
+          "commands": [
+            "psql -d shop -c \"COPY (SELECT * FROM customer ORDER BY id) TO '/tmp/customer.csv' WITH (FORMAT csv, HEADER);\"",
+            "head -3 /tmp/customer.csv; wc -l /tmp/customer.csv"
+          ]
+        },
+        {
+          "title": "Step 2 • Import with \\copy",
+          "tag": "\\copy FROM",
+          "explanation": "Create an empty copy of the table structure and load the file. <code>COPY</code> loads 1 000 or 1 000 000 rows with one command and one transaction.",
+          "commands": [
+            "psql -d shop -c \"CREATE TABLE customer_copy AS TABLE customer WITH NO DATA;\"",
+            "psql -d shop -c \"\\copy customer_copy FROM '/tmp/customer.csv' WITH (FORMAT csv, HEADER)\"",
+            "psql -d shop -c \"SELECT count(*) FROM customer_copy;\""
+          ]
+        },
+        {
+          "title": "Step 3 • Compressed export to a program",
+          "tag": "COPY ... PROGRAM",
+          "explanation": "<code>COPY ... TO PROGRAM</code> pipes through any command (superuser only) - here <code>gzip</code>. The orders table is exported in binary-safe text form.",
+          "commands": [
+            "psql -d shop -c \"COPY orders TO PROGRAM 'gzip > /tmp/orders.csv.gz' WITH (FORMAT csv);\"",
+            "ls -lh /tmp/orders.csv.gz; zcat /tmp/orders.csv.gz | head -2"
+          ]
+        },
+        {
+          "title": "Step 4 • A CSV file as a table",
+          "tag": "file_fdw",
+          "explanation": "A <strong>foreign data wrapper</strong> exposes external data as a table. <code>file_fdw</code> reads a CSV file at query time; no load is needed. <code>postgres_fdw</code> works the same way for other PostgreSQL servers.",
+          "commands": [
+            "psql -d shop -c \"CREATE EXTENSION IF NOT EXISTS file_fdw SCHEMA public;\"",
+            "psql -d shop -c \"CREATE SERVER csv_files FOREIGN DATA WRAPPER file_fdw;\"",
+            "psql -d shop -c \"CREATE FOREIGN TABLE customer_csv (id integer, name text, email text, country char(2), created date) SERVER csv_files OPTIONS (filename '/tmp/customer.csv', format 'csv', header 'true');\"",
+            "psql -d shop -c \"SELECT country, count(*) FROM customer_csv GROUP BY 1 ORDER BY 1;\""
+          ]
+        },
+        {
+          "title": "Step 5 • JSON out",
+          "tag": "json_agg",
+          "explanation": "SQL can produce JSON directly, one document per row or one array for the whole result.",
+          "commands": [
+            "psql -d shop -At -c \"SELECT json_agg(t) FROM (SELECT id, name, country FROM customer ORDER BY id LIMIT 3) t\"",
+            "psql -d shop -At -c \"SELECT row_to_json(c) FROM (SELECT id, name FROM customer ORDER BY id LIMIT 2) c\""
+          ]
+        },
+        {
+          "title": "Step 6 • Upsert",
+          "tag": "ON CONFLICT",
+          "explanation": "<code>INSERT ... ON CONFLICT</code> inserts a row or updates the existing one atomically; <code>RETURNING</code> gives back the result of the change.",
+          "commands": [
+            "psql -d shop -c \"INSERT INTO customer(id, name, email, country) VALUES (1, 'Upserted customer', 'user1@example.com', 'CZ') ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name RETURNING id, name;\"",
+            "psql -d shop -c \"INSERT INTO customer(name, email, country) VALUES ('Dup', 'user2@example.com', 'CZ') ON CONFLICT (email) DO NOTHING RETURNING id;\""
+          ]
+        },
+        {
+          "title": "Step 7 • Clean up",
+          "tag": "DROP",
+          "explanation": "Remove the temporary objects.",
+          "commands": [
+            "psql -d shop -c \"DROP FOREIGN TABLE customer_csv;\"",
+            "psql -d shop -c \"DROP SERVER csv_files;\"",
+            "psql -d shop -c \"DROP TABLE customer_copy;\"",
+            "rm -f /tmp/customer.csv /tmp/orders.csv.gz"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p18",
+      "tabTitle": "18: JSON & Extensions",
+      "title": "Lab 18: JSONB, full-text search, trigrams and extensions",
+      "description": "<strong>Extensions</strong> add types, functions and index methods without changing the server. The contrib extensions ship with the image; <code>CREATE EXTENSION ... SCHEMA public</code> activates one in the current database (without <code>SCHEMA</code> it would land in the first schema of <code>search_path</code>, here <code>sales</code>).",
+      "steps": [
+        {
+          "title": "Step 1 • Available extensions",
+          "tag": "pg_available_extensions",
+          "explanation": "<code>pg_available_extensions</code> lists what can be installed, <code>\\dx</code> what is installed in the current database.",
+          "commands": [
+            "psql -d shop -c \"SELECT name, default_version, left(comment, 60) AS description FROM pg_available_extensions WHERE name IN ('pg_trgm','hstore','pgcrypto','uuid-ossp','btree_gist','tablefunc','postgres_fdw','pg_stat_statements') ORDER BY name;\"",
+            "psql -d shop -c \"\\dx\""
+          ]
+        },
+        {
+          "title": "Step 2 • JSONB documents",
+          "tag": "jsonb",
+          "explanation": "<code>jsonb</code> stores a parsed binary JSON document. <code>-&gt;</code> returns JSON, <code>-&gt;&gt;</code> text, <code>@&gt;</code> tests containment.",
+          "commands": [
+            "psql -d shop -c \"CREATE TABLE events (id serial PRIMARY KEY, payload jsonb NOT NULL);\"",
+            "psql -d shop -c \"INSERT INTO events(payload) SELECT jsonb_build_object('user', 'u' || (g % 100), 'action', (ARRAY['login','view','buy','logout'])[1 + g % 4], 'tags', jsonb_build_array('t' || (g % 7), 'x'), 'amount', g % 250) FROM generate_series(1, 100000) g;\"",
+            "psql -d shop -c \"SELECT payload FROM events WHERE id = 5;\"",
+            "psql -d shop -c \"SELECT payload->>'action' AS action, count(*), sum((payload->>'amount')::int) AS amount FROM events GROUP BY 1 ORDER BY 1;\""
+          ]
+        },
+        {
+          "title": "Step 3 • GIN index on JSONB",
+          "tag": "GIN",
+          "explanation": "A <strong>GIN</strong> index makes containment (<code>@&gt;</code>) searches fast over any key. Compare the plan before and after.",
+          "commands": [
+            "psql -d shop -c \"EXPLAIN (ANALYZE, COSTS OFF) SELECT count(*) FROM events WHERE payload @> jsonb_build_object('user', 'u7', 'action', 'buy');\"",
+            "psql -d shop -c \"CREATE INDEX events_payload_gin ON events USING gin (payload);\"",
+            "psql -d shop -c \"EXPLAIN (ANALYZE, COSTS OFF) SELECT count(*) FROM events WHERE payload @> jsonb_build_object('user', 'u7', 'action', 'buy');\""
+          ]
+        },
+        {
+          "title": "Step 4 • Fuzzy search with pg_trgm",
+          "tag": "pg_trgm",
+          "explanation": "Trigrams make <code>LIKE '%text%'</code> and similarity searches indexable - a B-tree cannot do that. <code>%</code> is the similarity operator, <code>similarity()</code> the score. For only 1 000 rows the planner prefers a sequential scan, so <code>enable_seqscan = off</code> forces it to show the index plan.",
+          "commands": [
+            "psql -d shop -c \"CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public;\"",
+            "psql -d shop -c \"SELECT name, similarity(name, 'Custmer 42') AS sim FROM customer WHERE name % 'Custmer 42' ORDER BY sim DESC LIMIT 3;\"",
+            "psql -d shop -c \"CREATE INDEX customer_name_trgm ON customer USING gin (name gin_trgm_ops);\"",
+            "psql -d shop -c \"SET enable_seqscan = off\" -c \"EXPLAIN SELECT * FROM customer WHERE name LIKE '%er 42%'\""
+          ]
+        },
+        {
+          "title": "Step 5 • Full-text search",
+          "tag": "tsvector",
+          "explanation": "Full-text search compares normalised words (stemmed, stop words removed). A <strong>generated column</strong> plus a GIN index is the standard setup.",
+          "commands": [
+            "psql -d shop -c \"SELECT to_tsvector('english', 'The quick brown foxes are jumping') @@ to_tsquery('english', 'fox & jump') AS matches;\"",
+            "psql -d shop -c \"CREATE TABLE article (id serial PRIMARY KEY, title text, body text, fts tsvector GENERATED ALWAYS AS (to_tsvector('english', coalesce(title, '') || ' ' || coalesce(body, ''))) STORED);\"",
+            "psql -d shop -c \"INSERT INTO article(title, body) VALUES ('PostgreSQL basics', 'MVCC and vacuum keep the database healthy'), ('Backups', 'Use pg_dump for logical backups and pg_basebackup for physical ones');\"",
+            "psql -d shop -c \"CREATE INDEX article_fts ON article USING gin (fts);\"",
+            "psql -d shop -c \"SELECT id, title, ts_rank(fts, q) AS rank FROM article, to_tsquery('english', 'backup') q WHERE fts @@ q;\""
+          ]
+        },
+        {
+          "title": "Step 6 • Clean up",
+          "tag": "DROP",
+          "explanation": "Remove the tables of this lab.",
+          "commands": [
+            "psql -d shop -c \"DROP TABLE events, article;\"",
+            "psql -d shop -c \"DROP INDEX customer_name_trgm;\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p19",
+      "tabTitle": "19: Troubleshooting",
+      "title": "Lab 19: Troubleshooting - log, runaway queries, connections",
+      "description": "The server log, <code>pg_stat_activity</code> and the three admin functions <code>pg_cancel_backend</code>, <code>pg_terminate_backend</code> and <code>pg_reload_conf</code> solve most operational problems.",
+      "steps": [
+        {
+          "title": "Step 1 • The server log",
+          "tag": "log file",
+          "explanation": "This container writes <code>$PGDATA/log/postgresql.log</code> (<code>logging_collector</code>) with a timestamp, pid and user@database in each line. Statements slower than <code>log_min_duration_statement</code> (1 s) are logged with their duration.",
+          "commands": [
+            "ls -l $PGDATA/log",
+            "tail -5 $PGDATA/log/postgresql.log",
+            "psql -c \"SELECT pg_sleep(1.2);\"",
+            "grep 'duration:' $PGDATA/log/postgresql.log | tail -2"
+          ]
+        },
+        {
+          "title": "Step 2 • Errors and SQLSTATE",
+          "tag": "\\errverbose",
+          "explanation": "Every error has a 5-character SQLSTATE; <code>\\errverbose</code> prints all fields of the last error. Errors are in the log, too.",
+          "commands": [
+            "psql -d shop -c \"SELECT 1/0\" -c \"\\errverbose\"",
+            "grep -B1 -A2 'ERROR' $PGDATA/log/postgresql.log | tail -8"
+          ]
+        },
+        {
+          "title": "Step 3 • Find and cancel a runaway query",
+          "tag": "pg_cancel_backend",
+          "explanation": "A 5-minute query is started in the background. <code>pg_stat_activity</code> shows its pid and runtime; <code>pg_cancel_backend</code> cancels the statement but keeps the session.",
+          "commands": [
+            "psql -d shop -c \"SELECT pg_sleep(300)\" &",
+            "psql -d shop -c \"SELECT pid, now() - query_start AS runtime, state, query FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(300)%' AND pid <> pg_backend_pid();\"",
+            "psql -d shop -c \"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(300)%' AND pid <> pg_backend_pid();\""
+          ]
+        },
+        {
+          "title": "Step 4 • Idle in transaction",
+          "tag": "pg_terminate_backend",
+          "explanation": "The worst kind of session: it began a transaction and does nothing, so it holds locks and blocks vacuum. <code>pg_terminate_backend</code> ends the whole session (the helper <code>sleep</code> in the shell simply expires after 60 s). Prevent it with <code>idle_in_transaction_session_timeout</code>.",
+          "commands": [
+            "(echo 'BEGIN; UPDATE customer SET name = name WHERE id = 5;'; sleep 60) | psql -d shop &",
+            "psql -d shop -c \"SELECT pid, state, now() - xact_start AS tx_age, left(query, 50) AS last_query FROM pg_stat_activity WHERE state = 'idle in transaction';\"",
+            "psql -d shop -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state = 'idle in transaction';\""
+          ]
+        },
+        {
+          "title": "Step 5 • Connections",
+          "tag": "max_connections",
+          "explanation": "Each connection is an OS process, so <code>max_connections</code> (default 100) is a hard limit; a pooler such as PgBouncer is the usual answer to thousands of clients. Some slots are reserved for superusers.",
+          "commands": [
+            "psql -c \"SELECT count(*) AS client_sessions, current_setting('max_connections') AS max_connections, current_setting('superuser_reserved_connections') AS reserved FROM pg_stat_activity WHERE backend_type = 'client backend';\"",
+            "psql -c \"SELECT datname, usename, state, count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY 1, 2, 3 ORDER BY 4 DESC;\""
+          ]
+        },
+        {
+          "title": "Step 6 • Check the cluster itself",
+          "tag": "pg_controldata",
+          "explanation": "<code>pg_controldata</code> reads <code>global/pg_control</code>: cluster state, last checkpoint, timeline, page and WAL size. <code>pg_isready</code> and <code>pg_ctl status</code> are the quick checks for monitoring scripts.",
+          "commands": [
+            "pg_controldata $PGDATA | head -14",
+            "pg_isready; echo \"exit code: $?\""
+          ]
+        },
+        {
+          "title": "Step 7 • Where to look next",
+          "tag": "checklist",
+          "explanation": "A short checklist for a slow or stuck server: (1) the log, (2) <code>pg_stat_activity</code> by <code>state</code> and <code>wait_event</code>, (3) <code>pg_locks</code>/<code>pg_blocking_pids</code>, (4) <code>pg_stat_statements</code>, (5) <code>EXPLAIN (ANALYZE, BUFFERS)</code>, (6) dead tuples and autovacuum, (7) disk space of <code>$PGDATA</code> and <code>pg_wal</code> (a failing <code>archive_command</code> makes WAL pile up).",
+          "commands": [
+            "psql -c \"SELECT state, wait_event_type, wait_event, count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY 1, 2, 3;\"",
+            "du -sh $PGDATA/pg_wal $PGDATA/log; df -h $PGDATA | tail -1"
+          ]
+        }
+      ]
+    }
+  ]
+}

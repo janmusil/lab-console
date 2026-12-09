@@ -1,25 +1,52 @@
-# IBM Informix Lab Console
+# Lab Console
 
-A web console (lab steps + live terminal) that is **independent of the Informix database container**.
+A web console (lab steps + live terminal) that is **independent of the technology container** it
+is attached to. The web app contains no product-specific code: any container that exposes a ttyd
+terminal (and optionally a web UI) can be attached as the second container.
+
+**One common console, one directory per technology.** `web-app/` is shared by all stacks; every
+technology has its own directory with its own `podman-compose.yml`, `.env.example`, `.env`, the
+wrapper that adds the web terminal, and its lab sets.
 
 ```
-ifmx-lab-console/
-├── podman-compose.yml        # DB container spec + web app spec (single source of truth)
-├── env.example               # optional overrides (copy to .env)
-├── db/entrypoint-ext.sh      # mounted into the DB container: starts ttyd, then the stock entrypoint
-├── labs/                     # mounted into the web app at /labs  (selectable lab material)
-│   ├── diagnostics-quickstart/   # 3 labs: diagnostics with onstat/onmode
-│   │   ├── lab-data.json     # labs, steps, commands (stock Informix utilities only)
-│   │   └── scripts.json      # script name -> source shown on hover (optional)
-│   ├── informix-for-newbies/     # 16 labs: modes, architecture, config, dbspaces, dbaccess, logs,
-│   │   ├── lab-data.json     #   ontape/onbar backup, sessions & locks, users, table maintenance,
-│   │   │                     #   data movement, performance, scheduler, troubleshooting
-│   │   └── scripts.json
-│   └── informix-15-new-features/ # 4 labs: small/large tables, external smart blobs, invisible
-│       ├── lab-data.json     #   indexes, live query plan (split terminal); all commands tested
-│       └── scripts.json      #   on the stock 15.0.1.0.3 developer image
-└── web-app/                  # nginx + static UI (no lab content, no DB knowledge baked in)
+lab-console/
+├── web-app/                      # COMMON console: nginx + static UI (no technology knowledge)
+├── informix/                     # technology stack 1: IBM Informix
+│   ├── podman-compose.yml        #   DB container spec + web app spec
+│   ├── .env.example              #   sample configuration (copy to .env)
+│   ├── .env                      #   your configuration (not in git)
+│   ├── db/entrypoint-ext.sh      #   mounted into the DB container: starts ttyd, then the stock entrypoint
+│   └── labs/                     #   mounted into the web app at /labs
+│       ├── diagnostics-quickstart/   # 3 labs: diagnostics with onstat/onmode
+│       ├── informix-for-newbies/     # 19 labs: modes ... backup ... InformixHQ
+│       └── informix-15-new-features/ # 4 labs: Informix 15 topics
+├── postgresql/                   # technology stack 2: PostgreSQL
+│   ├── podman-compose.yml
+│   ├── .env.example
+│   ├── .env
+│   ├── db/entrypoint-ext.sh      #   installs/starts ttyd as user postgres, then docker-entrypoint.sh
+│   └── labs/
+│       └── postgresql-for-newbies/   # 19 labs, 121 steps, 330 commands (all tested)
+└── build-multiarch.sh            # multi-arch build of the common web-app image
 ```
+
+Each lab set folder contains `lab-data.json` (labs, steps, commands) and an optional
+`scripts.json` (script name -> source shown on hover).
+
+The **console is identical for every technology**: same image `localhost/lab-console:latest`, same
+container name `lab-console`, same port **8888** (second web UI proxy **8889**), same network
+`lab-net`. Only three things differ per stack: the **database container**, the **configuration**
+(`.env`) and the **labs** folder.
+
+| Stack | Directory | Database container | Database ports | Direct terminal |
+|---|---|---|---|---|
+| Informix | `informix/` | `informix-db` | 9088 / 9090 | 7681 |
+| PostgreSQL | `postgresql/` | `postgres-db` | 5432 | 7682 |
+
+Because the console is the same everywhere, **run one stack at a time** and stop the other first
+(`podman-compose down`, volumes are kept). The console is always at http://localhost:8888.
+To add another technology, copy one stack directory, change the database service, the wrapper
+script and the lab folder - `web-app/` stays untouched.
 
 ## The three design points
 
@@ -47,19 +74,39 @@ get the image's environment (`INFORMIXDIR`, `PATH`, `INFORMIXSERVER`). Lab sets 
 only what ships with the image: `onstat`, `oncheck`, `dbaccess`, `dbschema`, `dbaccessdemo`, ...
 Data lives in the volume `ifmx-lab-data`.
 
+## Licence acceptance (required before the first start)
+
+> **Note:** `DB_LICENSE` is intentionally empty by default. The database image only starts when
+> the licence is accepted, so you must set it **manually** in `.env` before running
+> `podman-compose up -d`:
+>
+> ```bash
+> DB_LICENSE=accept
+> ```
+>
+> If `DB_LICENSE` is empty (or `.env` does not exist), the database container does not start.
+> By setting it to `accept` you confirm that you have read and agree to the licence terms of the
+> database image. The value is passed to the container as `LICENSE`.
+
+
 ## Usage
 
+Every command is run **inside the stack directory** (the compose file is named
+`podman-compose.yml`, so with the podman built-in provider pass `-f podman-compose.yml`;
+`podman-compose` itself finds it automatically).
+
 ```bash
-cd ifmx-lab-console
-cp env.example .env                  # recommended: your own configuration
-podman-compose build web-app         # only the web app is built; the DB image is pulled
+cd informix                          # or: cd postgresql
+cp .env.example .env                 # recommended: your own configuration
+# Informix only: edit .env and set DB_LICENSE=accept  (REQUIRED, see "Licence acceptance")
+podman-compose build web-app         # only the common web app is built; the DB image is pulled
 podman-compose up -d                 # database + web console
 podman-compose up -d web-app         # web console only
-podman-compose up -d informix-db     # database only
-podman-compose down
+podman-compose up -d informix-db     # database only  (PostgreSQL: postgres-db)
+podman-compose down                  # stop; the data volume is kept
 ```
 
-Console: http://localhost:8080 (`WEB_PORT`). Terminal: `/terminal/`. Health: `/health`
+Console: http://localhost:8888 (`WEB_PORT`) for every stack. Terminal: `/terminal/`. Health: `/health`
 (web app only, does not probe the DB).
 
 Use a database host that is not part of this compose file:
@@ -75,19 +122,19 @@ TERMINAL_HOST=db.example.com podman-compose up -d web-app
 environment:
 
 ```bash
-cp env.example .env      # then edit .env
+cp .env.example .env     # then edit .env
 podman-compose up -d     # reads .env automatically
 ```
 
 Where settings come from (highest priority first):
 
 1. The shell, for a single run: `WEB_PORT=9000 podman-compose up -d`
-2. The `.env` file next to `podman-compose.yml` (or a file given with `--env-file`)
+2. The `.env` file next to the stack's `podman-compose.yml` (or a file given with `--env-file`)
 3. If there is no `.env`: the defaults written in `podman-compose.yml` (`${NAME:-default}`).
-   They are the same values as in `env.example`, so the stack also starts without any `.env`.
+   They are the same values as in `.env.example`, so the stack also starts without any `.env`.
 
-`env.example` itself is only a sample; compose never reads it. Compose cannot fall back to
-`env.example` on its own, which is why the same values are kept as defaults in the compose file:
+`.env.example` itself is only a sample; compose never reads it. Compose cannot fall back to
+`.env.example` on its own, which is why the same values are kept as defaults in the compose file:
 **when you change a default in one, change it in the other.**
 
 Why `.env` is recommended: it keeps your environment-specific values (ports, hostnames, image
@@ -99,10 +146,10 @@ Changes take effect when the container is recreated: `podman-compose up -d --for
 
 | Variable | Default / sample value | Description |
 |---|---|---|
-| `WEB_PORT` | `8080` | Host port of the web console |
-| `LABS_DIR` | `./labs` | Host folder mounted read-only at `/labs`; one sub-folder per lab set |
-| `WEB_IMAGE` | `localhost/ifmx-lab-console:latest` | Image name used for build and run |
-| `WEB_CONTAINER_NAME` | `ifmx-lab-console` | Container name and hostname |
+| `WEB_PORT` | `8888` | Host port of the web console |
+| `LABS_DIR` | `./labs` (inside the stack directory) | Host folder mounted read-only at `/labs`; one sub-folder per lab set |
+| `WEB_IMAGE` | `localhost/lab-console:latest` | Image name used for build and run |
+| `WEB_CONTAINER_NAME` | `lab-console` | Container name and hostname |
 
 ### Link to the database terminal
 
@@ -114,10 +161,13 @@ terminal, resolved when a request arrives.
 | `TERMINAL_HOST` | `informix-db` | Host running ttyd. Set it to use a database host outside this compose file |
 | `TERMINAL_PORT` | `7681` | Port of that ttyd |
 
-These are passed into the web-app container. `web-app/Dockerfile` carries the same two values as
-fallbacks for running the image on its own (`podman run`); compose always passes the `.env` values.
+These are passed into the web-app container. `web-app/Dockerfile` carries generic placeholder
+values (`lab-host`) as fallbacks for running the image on its own (`podman run`); compose always
+passes the `.env` values. `HQ_HOST` / `HQ_PORT` (and `HQ_WEB_PORT` on the host) configure the
+optional second web UI shown in a lab's second pane; point them at any web UI of the attached
+container.
 
-### Database container
+### Database container (Informix: `informix/.env.example`)
 
 | Variable | Default / sample value | Description |
 |---|---|---|
@@ -125,6 +175,7 @@ fallbacks for running the image on its own (`podman run`); compose always passes
 | `DB_CONTAINER_NAME` | `informix-db` | Container name |
 | `DB_HOSTNAME` | `informix-db` | Hostname inside the network; also the default `TERMINAL_HOST` |
 | `DB_SIZE` | `small` | Image sizing option: `small`, `medium` or `large` |
+| `DB_LICENSE` | *(empty)* | Licence acceptance passed to the image as `LICENSE`. **Must be set to `accept` manually in `.env`**, otherwise the database container does not start |
 | `DATA_VOLUME` | `ifmx-lab-data` | Volume holding the databases (`/opt/ibm/data`) |
 | `DB_SQLI_PORT` | `9088` | Host port for Informix SQLI (onsoctcp) |
 | `DB_DRDA_PORT` | `9090` | Host port for Informix DRDA |
@@ -133,15 +184,40 @@ fallbacks for running the image on its own (`podman run`); compose always passes
 If you change `TTYD_PORT` for direct access, `TERMINAL_PORT` stays `7681`: the web app talks to
 the container port over the compose network, not to the published host port.
 
+### PostgreSQL stack (`postgresql/.env.example`)
+
+Web console, network and terminal-link variables are the same as above; only `TERMINAL_HOST`
+(`postgres-db`) and `HQ_HOST` differ. The database variables are:
+
+| Variable | Default / sample value | Description |
+|---|---|---|
+| `DB_IMAGE` | `docker.io/library/postgres:17` | Stock image; any tag >= 15 works (`postgres:16`, `postgres:18`). Multi-arch: runs natively on Intel/AMD and Apple Silicon |
+| `DB_CONTAINER_NAME` / `DB_HOSTNAME` | `postgres-db` | Container name / hostname (also the default `TERMINAL_HOST`) |
+| `DB_PASSWORD` | `postgres` | Password of the `postgres` superuser for TCP logins from other hosts. **Lab use only** |
+| `DB_NAME` | `postgres` | Database created on first start |
+| `DATA_VOLUME` | `pg-lab-data` | Cluster (`/var/lib/postgresql/data`) |
+| `BACKUP_VOLUME` | `pg-lab-backup` | WAL archive + backups (`/backup`) |
+| `TBLSPC_VOLUME` | `pg-lab-tblspc` | Directory for the tablespace lab (`/tblspc`) |
+| `PG_PORT` | `5432` | Host port of PostgreSQL |
+| `TTYD_PORT` | `7682` | Host port of the ttyd terminal (container side is always 7681) |
+
+No licence acceptance is needed. The stock image is not modified; the server is started with
+`-c` options in the compose file: `pg_stat_statements` preloaded, a log file in `$PGDATA/log`,
+slow-statement logging (>= 1 s), lock-wait and checkpoint logging, and **WAL archiving to
+`/backup/wal`** (required by the backup and point-in-time-recovery labs). The wrapper
+`postgresql/db/entrypoint-ext.sh` installs `curl`, downloads ttyd (needs internet on first start,
+arm64 and amd64), puts the server tools (`pg_ctl`, `pg_waldump`, ...) on the PATH of the
+`postgres` OS user and runs the terminal as that user.
+
 ### Network
 
 | Variable | Default / sample value | Description |
 |---|---|---|
-| `NETWORK_NAME` | `ifmx-net` | Name of the shared network (the web app finds the database by hostname on it) |
+| `NETWORK_NAME` | `lab-net` | Name of the shared network (the web app finds the database by hostname on it) |
 
 ### Fixed values (not configurable)
 
-Set directly in `podman-compose.yml` for the database container: `LICENSE=accept`, `KAIOOFF=1`,
+Set directly in `podman-compose.yml` for the database container: `KAIOOFF=1`,
 `TTYD_PORT=7681` (container side), `privileged: true`, `platform: linux/amd64`.
 
 ## Platforms (Intel/AMD and Apple Silicon/ARM)
@@ -151,18 +227,19 @@ Set directly in `podman-compose.yml` for the database container: `LICENSE=accept
   on both, build a multi-arch manifest (tested: both variants serve the console and labs):
   ```bash
   ./build-multiarch.sh                                  # local manifest, amd64 + arm64
-  ./build-multiarch.sh --push registry.example.com/ifmx-lab-console:latest
+  ./build-multiarch.sh --push registry.example.com/lab-console:latest
   PLATFORMS="linux/amd64" ./build-multiarch.sh          # build one chosen platform only
   ```
   To run the multi-arch image, set `WEB_IMAGE` in `.env` to the name the script built.
+- **postgres-db**: the official image is multi-arch and runs natively everywhere.
 - **informix-db**: the IBM image is `linux/amd64` only. On Intel/AMD hosts it runs natively;
   on Apple Silicon it is emulated (`platform: linux/amd64` in the compose file).
 
 ## Adding a lab set
 
 ```bash
-mkdir labs/my-lab
-cp labs/diagnostics-quickstart/*.json labs/my-lab/   # edit lab-data.json
+mkdir informix/labs/my-lab            # or postgresql/labs/my-lab
+cp informix/labs/diagnostics-quickstart/*.json informix/labs/my-lab/   # edit lab-data.json
 ```
 Reload the page and pick `my-lab` in the **Lab set** drop-down. `lab-data.json` format:
 `title`, `subtitle`, `defaultLabId`, `labs[] { id, tabTitle, env, title, description,
@@ -184,11 +261,12 @@ variables. Each command cell starts with a `$` prompt sign; clicking still runs 
 the browser (per lab set); *Download* gives you a `lab-data.json` to copy into the folder.
 
 ## Notes
-- Ports in `env.example` are the defaults; 8080/9088/9090/7681 must be free on the host.
-- Only one stack can own `container_name: informix-db`; stop the old stack first
-  (`../purge.sh`) or set `DB_CONTAINER_NAME`.
-- The DB image is `linux/amd64` (emulated on Apple Silicon); first start takes about 30 s.
-- `informix-for-newbies`: the interactive `dbaccess` menu fails on the 15.0.1 image
+- Ports in `.env.example` are the defaults: console 8888/8889 for every stack; Informix
+  9088/9090/7681; PostgreSQL 5432/7682 - they must be free on the host.
+- The console container name and ports are the same in every stack, so only one stack can run at
+  a time; run `podman-compose down` in the other stack directory first.
+- Informix: the DB image is `linux/amd64` (emulated on Apple Silicon); first start takes about 30 s.
+- Informix `informix-for-newbies`: the interactive `dbaccess` menu fails on the 15.0.1 image
   (`unexpected EOF on input (rgetkey)`), so lab 4 uses `INFO ...` statements instead.
   Not covered: crash/fast recovery, `ontape` restore, warm `onbar -r`. Labs 10-13 use `stores_demo`
   (created in Lab 5); Lab 13 drops and re-imports it.
@@ -196,3 +274,22 @@ the browser (per lab set); *Download* gives you a `lab-data.json` to copy into t
   has the database open; close it and retry.
 - The original L3 migration lab (needs L3 helper scripts inside the DB container) is not part of
   this project; `informix-15-new-features` covers its Informix 15 topics with stock utilities only.
+
+### PostgreSQL for Newbies - what the 19 labs cover and how to run them
+First look and psql - architecture - configuration (`ALTER SYSTEM`, reload/restart) - databases,
+schemas, tables - sample data (200 000 orders) - psql survival - indexes and `EXPLAIN` - MVCC and
+VACUUM - transactions, isolation, locks and deadlocks (two terminals) - storage, TOAST,
+tablespaces - WAL and checkpoints - `pg_dump`/`pg_restore` - `pg_basebackup` and point-in-time
+recovery - roles, privileges, row-level security, `pg_hba.conf` - monitoring (`pg_stat_*`,
+`pg_stat_statements`, `pgbench`) - table maintenance (`REINDEX`, `CLUSTER`, `amcheck`) - `COPY`,
+`file_fdw`, upsert - JSONB, GIN, trigram and full-text search - troubleshooting.
+
+- Run the labs **in order**: lab 4 creates the database `shop` (schema `sales`), lab 5 fills it;
+  labs 7-19 build on it. Every command was executed against the stock `postgres:17` image.
+- Lab 9 uses the split terminal (T1/T2) for the lock demonstrations; steps that fail on purpose
+  (constraint violations, `permission denied`, `deadlock detected`, lock timeout) say so.
+- Labs 12-13 write to the `/backup` volume; lab 13 restores a base backup into `/tmp/restore` on
+  port 5433, so the running server is never touched.
+- Start from scratch: `cd postgresql && podman-compose down -v` (removes the three volumes).
+- The terminal is a shell of the `postgres` OS user: `psql` needs no password (Unix socket is
+  `trust`); `-h 127.0.0.1` is `trust` too, other addresses need `DB_PASSWORD`.

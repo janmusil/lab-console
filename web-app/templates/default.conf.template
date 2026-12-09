@@ -75,3 +75,42 @@ server {
         return 200 '{"status":"UP","terminal":"${TERMINAL_HOST}:${TERMINAL_PORT}"}\n';
     }
 }
+
+# ----------------------------------------------------------------------
+# Secondary web UI reverse proxy (shown in the lab's second pane as an iframe).
+# The UI page uses <base href="/">, so it must be served from the root of its
+# own listener (not under a sub-path). The UI itself may send X-Frame-Options: DENY
+# and CSP frame-ancestors 'self'; both are replaced here so the console can
+# embed it. Like the terminal, it is resolved per request, so the web app
+# starts without it and the UI can be started later from the lab.
+# ----------------------------------------------------------------------
+server {
+    listen 8081;
+    server_name localhost;
+
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+
+    location / {
+        set $hq_upstream http://${HQ_HOST}:${HQ_PORT};
+        proxy_pass $hq_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 86400s;
+        proxy_connect_timeout 5s;
+
+        proxy_hide_header X-Frame-Options;
+        proxy_hide_header Content-Security-Policy;
+        add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:" always;
+
+        error_page 502 503 504 = @hq_down;
+    }
+
+    location @hq_down {
+        default_type text/html;
+        return 503 '<body style="font:14px sans-serif;padding:2em;background:#121314;color:#f4f4f4">The web UI is not running on ${HQ_HOST}:${HQ_PORT}. Start it as described in the lab, then press Reconnect.</body>\n';
+    }
+}

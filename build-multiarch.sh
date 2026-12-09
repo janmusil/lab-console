@@ -4,16 +4,16 @@
 # and combine them into ONE multi-arch manifest, so the same image name runs on
 # either platform.
 #
-#   ./build-multiarch.sh                      # local manifest  localhost/ifmx-lab-console:latest
+#   ./build-multiarch.sh                      # local manifest  localhost/lab-console:latest
 #   ./build-multiarch.sh --push REGISTRY/NAME:TAG   # also push the manifest
 #
-# Environment: IMAGE (default localhost/ifmx-lab-console:latest)
+# Environment: IMAGE (default localhost/lab-console:latest)
 #              PLATFORMS (default "linux/amd64 linux/arm64")
 # =============================================================================
 set -e
 cd "$(dirname "$0")"
 
-IMAGE="${IMAGE:-localhost/ifmx-lab-console:latest}"
+IMAGE="${IMAGE:-localhost/lab-console:latest}"
 PLATFORMS="${PLATFORMS:-linux/amd64 linux/arm64}"
 
 # Drop a previous image or manifest of the same name

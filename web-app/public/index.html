@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>IBM Informix Level 3 Tech Lab & Web Console</title>
+    <title>Technology Lab & Web Console</title>
     <style>
         :root {
             --bg-primary: #121314;
@@ -233,36 +233,97 @@
         body.dragging-divider .drag-shield { display: block; }
         body.dragging-divider { user-select: none; }
 
-        /* Tab Navigation for Labs */
+        /* Lab selector: sticky bar with Prev / dropdown picker / Next */
         .lab-nav {
+            position: sticky;
+            top: 0;
+            z-index: 20;
             display: flex;
+            align-items: stretch;
+            gap: 6px;
+            padding: 6px 8px;
             background-color: #141517;
             border-bottom: 1px solid var(--border);
-            overflow-x: auto;
             flex-shrink: 0;
         }
 
-        .lab-tab {
-            padding: 8px 12px;
-            font-size: calc(11.5px * var(--lab-scale, 1));
-            font-weight: 600;
-            color: var(--text-muted);
+        .lab-nav-btn {
+            width: 32px;
+            flex-shrink: 0;
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            border-radius: 4px;
             cursor: pointer;
-            border-bottom: 2px solid transparent;
-            white-space: nowrap;
-            transition: all 0.15s;
+            font-size: calc(14px * var(--lab-scale, 1));
         }
+        .lab-nav-btn:hover:not(:disabled) { background: var(--bg-card-hover); border-color: var(--text-muted); }
+        .lab-nav-btn:disabled { opacity: 0.35; cursor: default; }
+
+        .lab-picker { position: relative; flex: 1; min-width: 0; }
+
+        .lab-picker-btn {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 10px;
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: calc(12px * var(--lab-scale, 1));
+            font-weight: 600;
+            text-align: left;
+        }
+        .lab-picker-btn:hover, .lab-picker.open .lab-picker-btn { border-color: var(--accent-blue); }
+        .lab-picker-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .lab-picker-count { color: var(--text-muted); font-weight: 400; font-size: 0.9em; flex-shrink: 0; }
+        .lab-picker-caret { color: var(--text-muted); flex-shrink: 0; }
+
+        .lab-menu {
+            display: none;
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: calc(100% + 4px);
+            max-height: 60vh;
+            overflow-y: auto;
+            background: var(--bg-sidebar);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+            z-index: 30;
+        }
+        .lab-picker.open .lab-menu { display: block; }
+
+        .lab-tab {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            padding: 7px 12px;
+            font-size: calc(12px * var(--lab-scale, 1));
+            font-weight: 600;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-left: 3px solid transparent;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        .lab-tab .lab-num { min-width: 1.9em; text-align: right; color: var(--text-muted); font-weight: 400; flex-shrink: 0; }
 
         .lab-tab:hover {
             color: var(--text-primary);
-            background-color: rgba(255,255,255,0.03);
+            background-color: rgba(255,255,255,0.05);
         }
 
         .lab-tab.active {
             color: #78a9ff;
-            border-bottom-color: var(--accent-blue);
-            background-color: rgba(15, 98, 254, 0.1);
+            border-left-color: var(--accent-blue);
+            background-color: rgba(15, 98, 254, 0.12);
         }
+        .lab-tab.active .lab-num { color: #78a9ff; }
 
         /* Lab Content Panels */
         .lab-content {
@@ -588,6 +649,14 @@
             background-color: #121314;
         }
 
+        /* Web pane (e.g. a database web UI) expanded over the whole lab area (below the header) */
+        .terminal-pane.pane-expanded {
+            position: fixed;
+            top: var(--expand-top, 0px); left: 0; right: 0; bottom: 0;
+            z-index: 50;
+            flex: none !important;
+        }
+
         .terminal-split-divider {
             height: 6px;
             background-color: var(--border);
@@ -699,9 +768,9 @@
     <!-- Header -->
     <header>
         <div class="header-brand">
-            <div class="logo-badge">IBM INFORMIX LABS</div>
+            <div class="logo-badge">TECHNOLOGY LABS</div>
             <div id="appHeaderText">
-                <div class="header-title" id="appHeaderTitle">Informix 14.10 & 15.0 Level 3 Tech Lab</div>
+                <div class="header-title" id="appHeaderTitle">Technology Lab</div>
                 <div class="header-subtitle" id="appHeaderSubtitle">Interactive Migration, Storage, Indexes & Live Query Plan</div>
             </div>
         </div>
@@ -785,12 +854,14 @@
                 <div class="terminal-pane" id="termPane2" style="display: none;">
                     <div class="terminal-subbar">
                         <div class="terminal-info">
-                            <span class="term-header-badge t2">Terminal 2</span>
+                            <span class="term-header-badge t2" id="term2Badge">Terminal 2</span>
                         </div>
                         <div class="term-actions">
-                            <button class="btn btn-outline term-mini-btn" onclick="sendClear(2)" title="Clear Terminal 2">🧹 Clear</button>
-                            <button class="btn btn-danger term-mini-btn" onclick="sendCtrlC(2)" title="Send Ctrl+C to Terminal 2">⏹ Ctrl+C</button>
-                            <button class="btn btn-outline term-mini-btn" onclick="sendCtrlD(2)" title="Send Ctrl+D to Terminal 2">🚪 Ctrl+D</button>
+                            <button class="btn btn-outline term-mini-btn term2-tty-only" onclick="sendClear(2)" title="Clear Terminal 2">🧹 Clear</button>
+                            <button class="btn btn-danger term-mini-btn term2-tty-only" onclick="sendCtrlC(2)" title="Send Ctrl+C to Terminal 2">⏹ Ctrl+C</button>
+                            <button class="btn btn-outline term-mini-btn term2-tty-only" onclick="sendCtrlD(2)" title="Send Ctrl+D to Terminal 2">🚪 Ctrl+D</button>
+                            <a class="btn btn-outline term-mini-btn term2-web-only" style="display: none; text-decoration: none;" id="term2OpenLink" href="#" target="_blank" rel="noopener" title="Open in a separate browser tab">↗ New tab</a>
+                            <button class="btn btn-outline term-mini-btn term2-web-only" id="term2FullBtn" style="display: none;" onclick="fullscreenFrame(2)" title="Expand this pane over the whole lab area">⛶ Fullscreen</button>
                             <button class="btn btn-outline term-mini-btn" onclick="reloadTerminalFrame(2)" title="Reconnect Terminal 2">🔄 Reconnect</button>
                         </div>
                     </div>
@@ -926,10 +997,68 @@
 
         let activeLabData = null;
 
+        // Lab selector (Prev / dropdown / Next)
+        function splitTabTitle(text) {
+            const m = /^\s*(\d+)\s*:\s*(.*)$/.exec(text || '');
+            return m ? { num: m[1], name: m[2] } : { num: '', name: text || '' };
+        }
+
+        function closeLabMenu() {
+            const picker = document.getElementById('labPicker');
+            if (picker) picker.classList.remove('open');
+        }
+
+        function toggleLabMenu() {
+            const picker = document.getElementById('labPicker');
+            if (!picker) return;
+            picker.classList.toggle('open');
+            if (picker.classList.contains('open')) {
+                const active = picker.querySelector('.lab-tab.active');
+                if (active) active.scrollIntoView({ block: 'nearest' });
+            }
+        }
+
+        function stepLab(delta) {
+            if (!activeLabData || !Array.isArray(activeLabData.labs)) return;
+            const labs = activeLabData.labs;
+            const current = document.querySelector('.lab-tab.active');
+            const idx = labs.findIndex(l => current && l.id === current.getAttribute('data-lab-id'));
+            const next = labs[idx + delta];
+            if (next) switchLab(next.id, true);
+        }
+
+        function updateLabPicker(labId) {
+            if (!activeLabData || !Array.isArray(activeLabData.labs)) return;
+            const labs = activeLabData.labs;
+            const idx = labs.findIndex(l => l.id === labId);
+            if (idx < 0) return;
+            const t = splitTabTitle(labs[idx].tabTitle || labs[idx].title);
+            const label = document.getElementById('labPickerLabel');
+            const count = document.getElementById('labPickerCount');
+            const btn = document.getElementById('labPickerBtn');
+            if (label) label.textContent = (t.num ? t.num + ': ' : '') + t.name;
+            if (count) count.textContent = (idx + 1) + ' / ' + labs.length;
+            if (btn) btn.title = labs[idx].title || '';
+            const prev = document.getElementById('labPrevBtn');
+            const next = document.getElementById('labNextBtn');
+            if (prev) prev.disabled = idx === 0;
+            if (next) next.disabled = idx === labs.length - 1;
+        }
+
+        document.addEventListener('click', function(ev) {
+            const picker = document.getElementById('labPicker');
+            if (picker && !picker.contains(ev.target)) closeLabMenu();
+        });
+        document.addEventListener('keydown', function(ev) {
+            if (ev.key === 'Escape') closeLabMenu();
+        });
+
         // Lab Tab Switching
         function switchLab(labId, autoSetEnv = true) {
             document.querySelectorAll('.lab-tab').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('.lab-content').forEach(c => c.classList.remove('active'));
+            closeLabMenu();
+            updateLabPicker(labId);
             
             const targetContent = document.getElementById(labId);
             if (targetContent) {
@@ -945,6 +1074,9 @@
                 ? activeLabData.labs.find(l => l.id === labId)
                 : null;
 
+            const webPane = (lab && lab.webPane) || null;
+            const expandedPane = document.getElementById('termPane2');
+            if (expandedPane && expandedPane.classList.contains('pane-expanded')) fullscreenFrame(2);   // e.g. {"title":"Web UI","port":8889}
             const isSplit = Boolean(lab && lab.splitTerminal);
             const subbar1 = document.getElementById('term1Subbar');
             const pane2 = document.getElementById('termPane2');
@@ -955,7 +1087,29 @@
             const mainCtrlD = document.getElementById('mainCtrlDBtn');
             const mainClear = document.getElementById('mainClearBtn');
 
-            if (isSplit) {
+            const badge2 = document.getElementById('term2Badge');
+            document.querySelectorAll('.term2-tty-only').forEach(b => { b.style.display = webPane ? 'none' : ''; });
+            document.querySelectorAll('.term2-web-only').forEach(b => { b.style.display = webPane ? '' : 'none'; });
+            if (badge2) badge2.textContent = webPane ? (webPane.title || 'Web') : 'Terminal 2';
+
+            const pane1 = document.getElementById('termPane1');
+            // Web pane labs: terminal 1/4, web UI 3/4 of the height. Other labs: equal split.
+            if (pane1) pane1.style.flex = webPane ? '1 1 0' : '';
+            if (pane2) pane2.style.flex = webPane ? '3 1 0' : '';
+
+            if (webPane) {
+                // Second pane shows a web UI (e.g. a web UI behind the nginx proxy) instead of a terminal.
+                if (subbar1) subbar1.style.display = 'none';
+                if (pane2) pane2.style.display = 'flex';
+                if (divider) divider.style.display = 'flex';
+                if (mainCtrlC) mainCtrlC.disabled = false;
+                if (mainCtrlD) mainCtrlD.disabled = false;
+                if (mainClear) mainClear.disabled = false;
+                const url = location.protocol + '//' + location.hostname + ':' + webPane.port + '/';
+                if (frame2 && frame2.src !== url) frame2.src = url;
+                const openLink = document.getElementById('term2OpenLink');
+                if (openLink) openLink.href = url;
+            } else if (isSplit) {
                 if (subbar1) subbar1.style.display = 'flex';
                 if (pane2) pane2.style.display = 'flex';
                 if (divider) divider.style.display = 'flex';
@@ -974,7 +1128,7 @@
                 if (mainClear) mainClear.disabled = false;
             }
 
-            // Automatically clear screen via terminal control signal and switch the active Informix environment
+            // Automatically clear screen via terminal control signal and switch the active lab environment
             if (autoSetEnv && lab) {
                 if (lab.env) {
                     runWhenTermReady(1, () => {
@@ -1023,6 +1177,19 @@
 
             const defaultLabId = labData.defaultLabId || labData.labs[0].id;
 
+            navContainer.innerHTML = `
+                <button type="button" class="lab-nav-btn" id="labPrevBtn" title="Previous lab" onclick="stepLab(-1)">&#9664;</button>
+                <div class="lab-picker" id="labPicker">
+                    <button type="button" class="lab-picker-btn" id="labPickerBtn" onclick="toggleLabMenu()">
+                        <span class="lab-picker-label" id="labPickerLabel"></span>
+                        <span class="lab-picker-count" id="labPickerCount"></span>
+                        <span class="lab-picker-caret">&#9662;</span>
+                    </button>
+                    <div class="lab-menu" id="labMenu"></div>
+                </div>
+                <button type="button" class="lab-nav-btn" id="labNextBtn" title="Next lab" onclick="stepLab(1)">&#9654;</button>`;
+            const menu = document.getElementById('labMenu');
+
             labData.labs.forEach((lab, index) => {
                 const isActive = lab.id === defaultLabId;
                 const isSplitLab = Boolean(lab.splitTerminal);
@@ -1030,10 +1197,20 @@
                 // 1. Navigation Tab
                 const tab = document.createElement('div');
                 tab.className = `lab-tab ${isActive ? 'active' : ''}`;
-                tab.textContent = lab.tabTitle || lab.title;
+                const tt = splitTabTitle(lab.tabTitle || lab.title);
+                if (tt.num) {
+                    const num = document.createElement('span');
+                    num.className = 'lab-num';
+                    num.textContent = tt.num;
+                    tab.appendChild(num);
+                }
+                const nm = document.createElement('span');
+                nm.textContent = tt.name;
+                tab.appendChild(nm);
+                tab.title = lab.title || '';
                 tab.setAttribute('data-lab-id', lab.id);
                 tab.onclick = () => switchLab(lab.id, true);
-                navContainer.appendChild(tab);
+                menu.appendChild(tab);
 
                 // 2. Content Panel
                 const panel = document.createElement('div');
@@ -1074,6 +1251,8 @@
                 panel.innerHTML = panelHtml;
                 panelsContainer.appendChild(panel);
             });
+
+            updateLabPicker(defaultLabId);
 
             // Attach click listeners to all newly rendered command chips
             document.querySelectorAll('.cmd-chip[data-cmd]').forEach(item => {
@@ -1547,6 +1726,16 @@
         })();
 
         // Reload terminal iframe
+        function fullscreenFrame(target = 2) {
+            const pane = document.getElementById('termPane' + target);
+            const btn = document.getElementById('term2FullBtn');
+            if (!pane) return;
+            const hdr = document.querySelector('header');
+            pane.style.setProperty('--expand-top', (hdr ? hdr.getBoundingClientRect().bottom : 0) + 'px');
+            const on = pane.classList.toggle('pane-expanded');
+            if (btn) btn.textContent = on ? '⛶ Exit fullscreen' : '⛶ Fullscreen';
+        }
+
         function reloadTerminalFrame(target = 1) {
             const frame = getTermFrame(target);
             if (frame) {

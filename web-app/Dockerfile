@@ -1,9 +1,11 @@
 FROM docker.io/library/nginx:1.27-alpine
 
-# Terminal (ttyd) endpoint of the database host - set in podman-compose.yml.
+# Terminal (ttyd) endpoint of the lab host - set in podman-compose.yml.
 # The web app starts even if this host does not exist yet.
-ENV TERMINAL_HOST=informix-db \
+ENV TERMINAL_HOST=lab-host \
     TERMINAL_PORT=7681 \
+    HQ_HOST=lab-host \
+    HQ_PORT=8080 \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 
 COPY templates/default.conf.template /etc/nginx/templates/default.conf.template
@@ -13,5 +15,5 @@ COPY public/ /usr/share/nginx/html/
 RUN mkdir -p /labs
 VOLUME ["/labs"]
 
-EXPOSE 8080
+EXPOSE 8080 8081
 CMD ["nginx", "-g", "daemon off;"]
