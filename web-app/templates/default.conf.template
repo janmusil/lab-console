@@ -91,8 +91,8 @@ server {
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
 
     location / {
-        set $hq_upstream http://${HQ_HOST}:${HQ_PORT};
-        proxy_pass $hq_upstream;
+        set $webpane_upstream http://${WEBPANE_HOST}:${WEBPANE_PORT};
+        proxy_pass $webpane_upstream;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -106,11 +106,11 @@ server {
         proxy_hide_header Content-Security-Policy;
         add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:" always;
 
-        error_page 502 503 504 = @hq_down;
+        error_page 502 503 504 = @webpane_down;
     }
 
-    location @hq_down {
+    location @webpane_down {
         default_type text/html;
-        return 503 '<body style="font:14px sans-serif;padding:2em;background:#121314;color:#f4f4f4">The web UI is not running on ${HQ_HOST}:${HQ_PORT}. Start it as described in the lab, then press Reconnect.</body>\n';
+        return 503 '<body style="font:14px sans-serif;padding:2em;background:#121314;color:#f4f4f4">The web UI is not running on ${WEBPANE_HOST}:${WEBPANE_PORT}. Start it as described in the lab, then press Reconnect.</body>\n';
     }
 }

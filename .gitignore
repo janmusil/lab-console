@@ -6,3 +6,11 @@
 .vscode/
 .idea/
 *.swp
+Thumbs.db
+desktop.ini
+
+# Reference material (PDFs) - not synchronized to GitHub
+SOURCE/
+
+# Local IDE/assistant configuration
+.bob/

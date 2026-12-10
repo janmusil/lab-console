@@ -4,8 +4,8 @@ FROM docker.io/library/nginx:1.27-alpine
 # The web app starts even if this host does not exist yet.
 ENV TERMINAL_HOST=lab-host \
     TERMINAL_PORT=7681 \
-    HQ_HOST=lab-host \
-    HQ_PORT=8080 \
+    WEBPANE_HOST=lab-host \
+    WEBPANE_PORT=8080 \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 
 COPY templates/default.conf.template /etc/nginx/templates/default.conf.template

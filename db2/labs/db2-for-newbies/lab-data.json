@@ -1,0 +1,1690 @@
+{
+  "title": "DB2 for Newbies",
+  "subtitle": "Architecture, configuration, CLP, SQL, indexes and EXPLAIN, locks, logging, backup and point-in-time recovery, security, monitoring and troubleshooting on Db2 12.1 Community Edition (installation skipped)",
+  "defaultLabId": "d0",
+  "labs": [
+    {
+      "id": "d0",
+      "tabTitle": "0: Installation",
+      "title": "Lab 0: Installation anatomy - what the installer left behind",
+      "description": "The installation itself is skipped: the container image already contains an installed <strong>Db2 12.1 Community Edition</strong> and an instance. This lab walks through the result, as a DBA meets it after <code>db2setup</code> / <code>db2icrt</code>: the <strong>installation path</strong> (the code, shared by all instances), the <strong>instance</strong> (<code>db2inst1</code>, its own directory <code>sqllib</code>), the <strong>operating system users and groups</strong> and the <strong>licence</strong>. No database is needed here; nothing is changed.",
+      "steps": [
+        {
+          "title": "Step 1 • What is installed? Copies of Db2",
+          "tag": "db2ls",
+          "explanation": "Several Db2 copies can live in one computer, each in its own directory. <code>db2ls</code> lists them with level, fix pack and installation date; this is the fastest way to ask 'what is installed here?'. On a normal server the installation is done by root with <code>db2setup</code> (graphical or with a response file) and checked beforehand with <code>db2prereqcheck</code>, which is part of the installation media (not in this image). <code>db2_install</code> is deprecated.",
+          "commands": [
+            "db2ls",
+            "db2level",
+            "ls /opt/ibm/db2/V12.1"
+          ]
+        },
+        {
+          "title": "Step 2 • Licence",
+          "tag": "db2licm",
+          "explanation": "<code>db2licm -l</code> shows the products and licence types. The <em>Community Edition</em> is free, has no expiry, but is limited to <strong>8 GB of memory and 4 cores</strong>; a purchased licence is registered with <code>db2licm -a file.lic</code>. In the container the image asked for <code>LICENSE=accept</code> at its start, as described in the README.",
+          "commands": [
+            "db2licm -l | head -12"
+          ]
+        },
+        {
+          "title": "Step 3 • Instances and the Db2 global registry",
+          "tag": "db2ilist / db2greg",
+          "explanation": "An <strong>instance</strong> is created by root with <code>db2icrt</code> (<code>db2iupdt</code> updates it to a new fix pack, <code>db2iupgrade</code> to a new version, <code>db2idrop</code> removes it). The <strong>global registry</strong> <code>db2greg</code> records the installed copies (<code>S</code> lines) and the instances (<code>I</code> lines: name, version, instance home, install path).",
+          "commands": [
+            "db2ilist",
+            "db2greg -dump | cut -c1-120",
+            "ls /opt/ibm/db2/V12.1/instance | tr '\\n' ' '"
+          ]
+        },
+        {
+          "title": "Step 4 • The instance owner and its groups",
+          "tag": "db2inst1 / db2iadm1",
+          "explanation": "Db2 uses the operating system for <strong>authentication</strong> and for <strong>authorisation of the instance</strong>: the instance owner (<code>db2inst1</code>) and the primary group of the owner (<code>SYSADM_GROUP</code>, here <code>db2iadm1</code>) hold the highest instance authority. The users <code>alice</code> and <code>bob</code> were created for the labs; they are plain OS users without any Db2 authority.",
+          "commands": [
+            "id",
+            "id alice; id bob",
+            "getent group db2iadm1",
+            "db2 get dbm cfg | grep -E 'SYSADM_GROUP|SYSCTRL_GROUP|SYSMAINT_GROUP|SYSMON_GROUP|AUTHENTICATION'"
+          ]
+        },
+        {
+          "title": "Step 5 • The instance directory",
+          "tag": "sqllib",
+          "explanation": "Everything the instance needs lives in <code>~/sqllib</code>: <code>bin</code>, <code>adm</code> and <code>lib</code> link to the installation, <code>db2dump</code> holds the diagnostic data (Lab 16), <code>db2systm</code> is the binary DBM configuration, <code>sqldbdir</code> and <code>sqlnodir</code> are the database and node directories, <code>db2nodes.cfg</code> lists the database partitions (one line here), <code>security</code> the security files, <code>log</code> the instance logs.",
+          "commands": [
+            "ls -l ~/sqllib | cut -c1-120 | head -24",
+            "cat ~/sqllib/db2nodes.cfg",
+            "ls ~/sqllib/db2dump | head"
+          ]
+        },
+        {
+          "title": "Step 6 • The instance lifecycle",
+          "tag": "db2start / db2stop",
+          "explanation": "<code>db2start</code> starts the engine process <code>db2sysc</code>; <code>db2stop</code> stops it and refuses while databases are in use, <code>db2stop force</code> disconnects everybody first. In a normal installation the instance would start with the server (<code>db2iauto -on db2inst1</code>); in the container the image starts it. Starting an already running instance only gives the informational <code>SQL1026N</code>.",
+          "commands": [
+            "db2start",
+            "db2pd -edus | head -6",
+            "db2set -all | head",
+            "db2 get instance"
+          ]
+        },
+        {
+          "title": "Step 7 • Services and ports",
+          "tag": "/etc/services",
+          "explanation": "The instance listens on the TCP port given by <code>SVCENAME</code> (service name <code>db2c_db2inst1</code>, port 50000) when <code>DB2COMM=TCPIP</code>. This is the only port a remote client needs; Lab 10 uses it.",
+          "commands": [
+            "grep db2 /etc/services | head -5",
+            "db2 get dbm cfg | grep SVCENAME",
+            "db2set DB2COMM"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d1",
+      "tabTitle": "1: First Look",
+      "title": "Lab 1: First look at the instance and the CLP",
+      "description": "A Db2 <strong>instance</strong> (here <code>db2inst1</code>) is one set of server processes and memory that manages one or more <strong>databases</strong>. This web terminal is a login shell of the instance owner <code>db2inst1</code> inside the database container; the <strong>CLP</strong> (command line processor, command <code>db2</code>) is the standard command line client. The container ships a ready database <code>TESTDB</code>.",
+      "steps": [
+        {
+          "title": "Step 1 • Which Db2 is this?",
+          "tag": "db2level",
+          "explanation": "<code>db2level</code> prints the version, the build and the installation path (the <em>informational tokens</em> are what IBM Support asks for). <code>db2ilist</code> lists the instances of this installation; <code>db2licm -l</code> shows the installed licence (Community Edition is limited in CPU and memory).",
+          "commands": [
+            "db2level",
+            "db2ilist",
+            "db2licm -l | head -20"
+          ]
+        },
+        {
+          "title": "Step 2 • Who am I, where am I?",
+          "tag": "id / sqllib",
+          "explanation": "Db2 authenticates against the <strong>operating system</strong>: the instance owner is a normal OS user. Its home directory contains <code>sqllib</code> with the binaries, the profile and the diagnostic directory.",
+          "commands": [
+            "id",
+            "echo $DB2INSTANCE $HOME",
+            "ls ~/sqllib"
+          ]
+        },
+        {
+          "title": "Step 3 • Databases of the instance",
+          "tag": "LIST DB DIRECTORY",
+          "explanation": "The <strong>database directory</strong> is the catalogue of databases (<em>Indirect</em> = local database). <code>LIST ACTIVE DATABASES</code> shows the databases that are currently activated in memory; with no connection it answers <code>SQL1611W</code> (no data returned), which is normal. A database becomes active with the first connection or with <code>ACTIVATE DATABASE</code>.",
+          "commands": [
+            "db2 list db directory",
+            "db2 list active databases"
+          ]
+        },
+        {
+          "title": "Step 4 • Connect and ask a question",
+          "tag": "CONNECT TO",
+          "explanation": "<code>CONNECT TO</code> starts a session; the CLP keeps one connection per shell. <code>VALUES</code> evaluates expressions; <code>current server</code>, <code>current user</code> and <code>current schema</code> are <strong>special registers</strong>. <code>CONNECT RESET</code> ends the session.",
+          "commands": [
+            "db2 connect to testdb",
+            "db2 \"values (current server, current user, current schema, current timestamp)\"",
+            "db2 get connection state",
+            "db2 connect reset"
+          ]
+        },
+        {
+          "title": "Step 5 • Is the instance up? Instance modes",
+          "tag": "db2pd -edus",
+          "explanation": "<code>db2pd</code> reads the instance memory directly and works even when the instance is hanging; the first line says whether the member is <em>Active</em> and since when. Db2 has no operating modes like Informix: it is started (<code>db2start</code>) or stopped (<code>db2stop</code>), and it can be <strong>quiesced</strong> so that only administrators may connect, for maintenance.",
+          "commands": [
+            "db2pd -edus | head -3",
+            "db2 \"quiesce instance db2inst1 immediate force connections\"",
+            "db2 unquiesce instance db2inst1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "tabTitle": "2: Architecture",
+      "title": "Lab 2: Instance architecture - processes, memory, storage",
+      "description": "Db2 on Linux is <strong>one multi-threaded process</strong> (<code>db2sysc</code>) whose threads are called <strong>EDUs</strong> (engine dispatchable units): agents serving applications, the TCP listener, prefetchers, page cleaners, the log writer and so on. Memory is organised as instance memory and database memory (buffer pools, lock list, package cache ...). Data lives in <strong>table spaces</strong> made of containers.",
+      "steps": [
+        {
+          "title": "Step 1 • The engine process",
+          "tag": "db2sysc",
+          "explanation": "<code>db2sysc</code> is the engine; its <em>nlwp</em> column is the number of threads (EDUs). <code>db2syscr</code> are small helper processes (restricted-privilege and fenced-process helpers), <code>db2vend</code> runs vendor library code safely outside the engine. The <code>qemu-x86_64-static</code> prefix appears only because this lab runs the amd64 image <strong>emulated</strong> on an ARM host; on a real amd64 host you see just <code>db2sysc</code>.",
+          "commands": [
+            "ps -eo pid,ppid,nlwp,cmd | grep -E '[d]b2sysc |[d]b2syscr|[d]b2vend' | cut -c1-120"
+          ]
+        },
+        {
+          "title": "Step 2 • The EDUs (threads)",
+          "tag": "db2pd -edus",
+          "explanation": "Each line is one EDU with its name and CPU time. <code>db2agent</code> serves a connection, <code>db2tcpcm</code> accepts TCP connections, <code>db2loggw</code> is the log writer, <code>db2pclnr</code> the page cleaners and <code>db2pfchr</code> the prefetchers; the last three belong to a database and appear only while a database is <em>active</em> (connect to one first).",
+          "commands": [
+            "db2pd -edus | head -30",
+            "db2 connect to testdb",
+            "db2pd -edus | grep -E 'EDU Name|db2agent|db2loggw|db2pclnr|db2pfchr|db2dlock|db2logmgr'"
+          ]
+        },
+        {
+          "title": "Step 3 • Memory",
+          "tag": "db2pd -dbptnmem",
+          "explanation": "<code>INSTANCE_MEMORY</code> caps everything the instance may take; <code>DATABASE_MEMORY</code> is the part used by one database. <code>db2pd -dbptnmem</code> shows the limit and current use of the member: the Community Edition licence limits Db2 to <strong>8 GB of memory and 4 cores</strong> (<em>Controller License Limit: Y</em>).",
+          "commands": [
+            "db2pd -dbptnmem",
+            "db2 get dbm cfg | grep -E 'INSTANCE_MEMORY|SHEAPTHRES'",
+            "db2 get db cfg for testdb | grep -E 'DATABASE_MEMORY|DBHEAP|LOCKLIST|SORTHEAP'"
+          ]
+        },
+        {
+          "title": "Step 4 • Files on disk",
+          "tag": "dirs",
+          "explanation": "The instance lives under <code>~/sqllib</code> and <code>~/db2inst1</code> style directories; the data of each database is in a numbered directory (<code>SQL00001</code> ...) below <code>NODE0000</code> in the storage path. The default <strong>automatic storage</strong> path is <code>/database/data</code> (a volume in this lab).",
+          "commands": [
+            "ls /database/data/db2inst1/NODE0000/",
+            "db2 get db cfg for testdb | grep -iE 'path|storage'",
+            "ls ~/sqllib/db2dump | head"
+          ]
+        },
+        {
+          "title": "Step 5 • Logical hierarchy: tablespaces and buffer pools",
+          "tag": "SYSCAT",
+          "explanation": "The <strong>catalog</strong> (schema <code>SYSCAT</code>) describes everything: <code>tablespaces</code>, <code>bufferpools</code>, <code>tables</code> ... A table lives in a table space; a table space uses exactly one buffer pool of the same page size.",
+          "commands": [
+            "db2 connect to testdb",
+            "db2 \"select varchar(tbspace,20) tbspace, tbspaceid, tbspacetype, datatype, pagesize, bufferpoolid from syscat.tablespaces\"",
+            "db2 \"select varchar(bpname,20) bpname, npages, pagesize from syscat.bufferpools\"",
+            "db2 \"select count(*) as tables_in_catalog from syscat.tables\""
+          ]
+        },
+        {
+          "title": "Step 6 • Where does this server run?",
+          "tag": "ENV_INST_INFO",
+          "explanation": "SQL administrative views (<code>SYSIBMADM</code>) answer the same questions as the commands. They are easy to use from applications and scripts.",
+          "commands": [
+            "db2 \"select varchar(inst_name,12) inst, varchar(service_level,20) level, num_dbpartitions from sysibmadm.env_inst_info\"",
+            "db2 \"select varchar(host_name,15) host, varchar(os_name,10) os, total_cpus, configured_cpus, total_memory from sysibmadm.env_sys_info\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3",
+      "tabTitle": "3: CLP Survival",
+      "title": "Lab 3: Command line processor survival kit",
+      "description": "Everything in Db2 can be done from the <strong>CLP</strong>: SQL statements and Db2 commands. Learn the options, how to run script files, how to read return codes and where the built-in help is. (The shell has the CLP connection of the shell process; <code>db2 connect</code> in one shell is not visible in another.)",
+      "steps": [
+        {
+          "title": "Step 1 • Command mode and interactive mode",
+          "tag": "db2 / db2 -t",
+          "explanation": "Typed as <code>db2 \"statement\"</code>, each statement is one shell command (quote it so the shell does not eat <code>*</code>, <code>(</code>, <code>&gt;</code>). Typing only <code>db2</code> opens the interactive prompt (<code>db2 =&gt;</code>); leave it with <code>quit</code>. The first call below pipes two statements into the interactive CLP.",
+          "commands": [
+            "printf 'connect to testdb\\nvalues current date\\nquit\\n' | db2 +o",
+            "db2 connect to testdb",
+            "db2 \"values current date\""
+          ]
+        },
+        {
+          "title": "Step 2 • CLP options",
+          "tag": "LIST COMMAND OPTIONS",
+          "explanation": "Options are switched on with <code>-</code> and off with <code>+</code>: <code>-x</code> data only (no headers), <code>-z file</code> copy the output to a file, <code>-t</code> statement terminator <code>;</code>, <code>-v</code> echo the statement, <code>-f file</code> read from a file, <code>+c</code> autocommit off.",
+          "commands": [
+            "db2 list command options",
+            "db2 -x \"values current date\"",
+            "db2 -z /tmp/out.txt \"select tabname from syscat.tables where tabschema = 'SYSIBM' fetch first 3 rows only\"",
+            "cat /tmp/out.txt"
+          ]
+        },
+        {
+          "title": "Step 3 • Script files",
+          "tag": "db2 -tvf",
+          "explanation": "A script with <code>;</code> terminators is run with <code>db2 -tvf file</code> (<code>-t</code> terminator, <code>-v</code> echo, <code>-f</code> file). Use <code>-td@</code> when the script contains compound SQL PL bodies that need <code>;</code> inside.",
+          "commands": [
+            "printf 'connect to testdb;\\nvalues current date;\\nvalues current time;\\nconnect reset;\\n' > /tmp/demo.sql",
+            "cat /tmp/demo.sql",
+            "db2 -tvf /tmp/demo.sql"
+          ]
+        },
+        {
+          "title": "Step 4 • Return codes",
+          "tag": "echo $?",
+          "explanation": "The CLP exit code lets scripts react: <code>0</code> success, <code>1</code> no rows found, <code>2</code> warning, <code>4</code> SQL error, <code>8</code> CLP/system error.",
+          "commands": [
+            "db2 connect to testdb",
+            "db2 \"select * from syscat.tables where tabname = 'NO_SUCH_TABLE'\"; echo \"rc=$?\"",
+            "db2 \"select * from no_such_table\"; echo \"rc=$?\""
+          ]
+        },
+        {
+          "title": "Step 5 • Built-in help",
+          "tag": "db2 ?",
+          "explanation": "<code>db2 ? SQL0204N</code> explains any message, <code>db2 ? backup</code> shows the syntax of a command. The SQLCODE number and the letter (<code>N</code> error, <code>W</code> warning, <code>C</code> critical) are the key; <code>SQLSTATE</code> is the portable five-character code.",
+          "commands": [
+            "db2 \"? SQL0204N\"",
+            "db2 \"? SQL0803N\" | head -25",
+            "db2 \"? 42704\" | head -12"
+          ]
+        },
+        {
+          "title": "Step 6 • Session settings",
+          "tag": "SET / CURRENT",
+          "explanation": "Special registers are per-session settings: <code>CURRENT SCHEMA</code> resolves unqualified names, <code>CURRENT ISOLATION</code> and <code>CURRENT LOCK TIMEOUT</code> change locking behaviour. They live as long as the connection.",
+          "commands": [
+            "db2 \"values (current schema, current isolation, current lock timeout)\"",
+            "db2 \"set current schema = 'SYSCAT'\"",
+            "db2 \"select count(*) from tables\"",
+            "db2 \"set current schema = db2inst1\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d4",
+      "tabTitle": "4: Configuration",
+      "title": "Lab 4: Configuration - registry, DBM CFG, DB CFG",
+      "description": "Db2 has <strong>three levels of configuration</strong>: the <strong>registry</strong> (<code>db2set</code>, environment of the instance), the <strong>database manager configuration</strong> (<code>DBM CFG</code>, per instance) and the <strong>database configuration</strong> (<code>DB CFG</code>, per database). Many parameters are online; some wait until the next instance restart (<em>deferred</em>) or database activation.",
+      "steps": [
+        {
+          "title": "Step 1 • The registry",
+          "tag": "db2set",
+          "explanation": "<code>db2set -all</code> lists the registry variables with their level: <code>[i]</code> instance, <code>[g]</code> global, <code>[e]</code> environment. <code>db2set VAR=value</code> sets, <code>db2set VAR=</code> removes. Most variables need an instance restart. <code>DB2COMM</code> says which protocols the listener opens.",
+          "commands": [
+            "db2set -all",
+            "db2set DB2_SKIPDELETED=ON",
+            "db2set -all",
+            "db2set DB2_SKIPDELETED="
+          ]
+        },
+        {
+          "title": "Step 2 • Database manager configuration",
+          "tag": "GET DBM CFG",
+          "explanation": "Instance wide parameters: memory, authentication, the TCP service name, the diagnostics level. <code>SHOW DETAIL</code> prints the current value and the value that applies after the next restart (<em>delayed</em>); it needs an <strong>instance attachment</strong> (<code>ATTACH TO</code>), which the lab keeps for the next steps.",
+          "commands": [
+            "db2 get dbm cfg | head -40",
+            "db2 attach to db2inst1",
+            "db2 get dbm cfg show detail | grep -E 'DIAGLEVEL|AUTHENTICATION|SVCENAME|NUMDB|MAX_CONNECTIONS'"
+          ]
+        },
+        {
+          "title": "Step 3 • Change a parameter",
+          "tag": "UPDATE DBM CFG",
+          "explanation": "<code>DIAGLEVEL</code> (0-4) controls how much goes into <code>db2diag.log</code>. Both columns of <code>SHOW DETAIL</code> change immediately because the parameter is <em>online</em>. The warning <code>SQL1362W</code> is the CLP telling you that <em>some</em> changes need <code>TERMINATE</code> or a restart: <code>NUMDB</code> in the next step is one.",
+          "commands": [
+            "db2 update dbm cfg using DIAGLEVEL 4",
+            "db2 get dbm cfg show detail | grep DIAGLEVEL",
+            "db2 update dbm cfg using DIAGLEVEL 3"
+          ]
+        },
+        {
+          "title": "Step 4 • A parameter that needs a restart",
+          "tag": "DEFERRED",
+          "explanation": "<code>NUMDB</code> (maximum number of active databases) is changed on the file immediately, but the running instance keeps the old value: the <em>first</em> column (current) stays, the <em>second</em> (delayed) changes. Restart the instance (a few seconds): <code>db2 detach; db2 terminate</code> ends the CLP's attachment and back-end, <code>db2stop force</code> disconnects everybody, <code>db2start</code> starts again. Then both columns agree. The last command restores the original value (again effective after the next restart).",
+          "commands": [
+            "db2 update dbm cfg using NUMDB 16",
+            "db2 get dbm cfg show detail | grep NUMDB",
+            "db2 detach; db2 terminate; db2stop force; db2start",
+            "db2 attach to db2inst1",
+            "db2 get dbm cfg show detail | grep NUMDB",
+            "db2 update dbm cfg using NUMDB 32",
+            "db2 detach"
+          ]
+        },
+        {
+          "title": "Step 5 • Database configuration",
+          "tag": "GET DB CFG",
+          "explanation": "Per-database parameters: logging, sort memory, locking, statistics, maintenance. <code>AUTOMATIC</code> means Db2 tunes the value itself (self-tuning memory, STMM). Many database parameters are online; if not, the CLP says <code>SQL1363W</code> and the value applies after the database is deactivated and activated again.",
+          "commands": [
+            "db2 connect to testdb",
+            "db2 get db cfg for testdb show detail | grep -E 'LOGFILSIZ|LOGPRIMARY|LOGSECOND|LOCKTIMEOUT|SORTHEAP|SELF_TUNING_MEM'",
+            "db2 get db cfg for testdb | grep -c AUTOMATIC"
+          ]
+        },
+        {
+          "title": "Step 6 • Change a database parameter",
+          "tag": "UPDATE DB CFG",
+          "explanation": "<code>LOCKTIMEOUT</code> is the number of seconds a statement waits for a lock; <code>-1</code> (the default) means <em>forever</em>. The database must be <strong>deactivated and activated</strong> for the change to take effect (<code>SQL1363W</code>). <code>DEACTIVATE</code> only works when nobody is connected, so <code>TERMINATE</code> first. The second column of <code>SHOW DETAIL</code> is the value on disk, the first the value in memory. The last four commands put the default back.",
+          "commands": [
+            "db2 update db cfg for testdb using LOCKTIMEOUT 30",
+            "db2 terminate; db2 deactivate db testdb",
+            "db2 get db cfg for testdb | grep '(LOCKTIMEOUT)'",
+            "db2 activate db testdb",
+            "db2 connect to testdb",
+            "db2 get db cfg for testdb show detail | grep '(LOCKTIMEOUT)'",
+            "db2 update db cfg for testdb using LOCKTIMEOUT -1",
+            "db2 terminate; db2 deactivate db testdb; db2 activate db testdb"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d5",
+      "tabTitle": "5: SAMPLE Database",
+      "title": "Lab 5: Create the SAMPLE database, table spaces, buffer pools, schemas",
+      "description": "A <strong>database</strong> is a self-contained unit: catalog, table spaces, logs, configuration. <strong>Automatic storage</strong> lets Db2 create and grow the containers itself. Db2 ships the tool <code>db2sampl</code> that creates its standard demo database <code>SAMPLE</code> (employees, departments, projects, sales ...). All following labs use it. <strong>Creating it takes about two minutes in this emulated container</strong>.",
+      "steps": [
+        {
+          "title": "Step 1 • Create the SAMPLE database",
+          "tag": "db2sampl",
+          "explanation": "<code>db2sampl</code> creates the database, its table spaces and fills them with the demo data (relational, XML and vector tables). <code>-force</code> replaces an existing one, <code>-name</code> chooses the name. Wait for <em>'db2sampl' processing complete</em>.",
+          "commands": [
+            "db2sampl -force -name sample",
+            "db2 list db directory | grep -E 'Database alias|Database name'"
+          ]
+        },
+        {
+          "title": "Step 2 • Look inside",
+          "tag": "tablespaces",
+          "explanation": "Besides the three standard table spaces (<code>SYSCATSPACE</code> catalog, <code>TEMPSPACE1</code> system temporary, <code>USERSPACE1</code> default for user tables) <code>db2sampl</code> created one table space for each of the relational, XML and vector data. All are <em>automatic storage</em> table spaces. The warning <code>SQL0445W</code> only says that a long name was shortened in the output column.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"select varchar(tbspace,20) tbspace, tbspacetype, datatype, pagesize, bufferpoolid from syscat.tablespaces\"",
+            "db2 get db cfg for sample | grep -E 'Database code set|Database territory|Database collating'"
+          ]
+        },
+        {
+          "title": "Step 3 • What is in the database?",
+          "tag": "SYSCAT.TABLES",
+          "explanation": "<code>TYPE</code> is <code>T</code> table, <code>V</code> view, <code>A</code> alias, <code>S</code> materialized query table. All objects belong to the schema <code>DB2INST1</code> (the user who ran <code>db2sampl</code>). A <strong>schema</strong> is a namespace and a unit of ownership; unqualified names use <code>CURRENT SCHEMA</code>, which defaults to your user name.",
+          "commands": [
+            "db2 \"select type, count(*) as objects from syscat.tables where tabschema = 'DB2INST1' group by type order by type\"",
+            "db2 \"select varchar(tabname,20) tabname, card from syscat.tables where tabschema = 'DB2INST1' and type = 'T' and tabname in ('EMPLOYEE','DEPARTMENT','PROJECT','SALES','STAFF','ORG') order by 1\"",
+            "db2 list tables"
+          ]
+        },
+        {
+          "title": "Step 4 • Schemas",
+          "tag": "CREATE SCHEMA",
+          "explanation": "Create your own schema to keep lab objects apart from the demo data.",
+          "commands": [
+            "db2 \"create schema lab\"",
+            "db2 \"select varchar(schemaname,20) schemaname, varchar(owner,12) owner from syscat.schemata where schemaname not like 'SYS%' and schemaname not in ('NULLID','SQLJ')\""
+          ]
+        },
+        {
+          "title": "Step 5 • A table space for our data",
+          "tag": "CREATE TABLESPACE",
+          "explanation": "A table space maps tables to storage. With <code>MANAGED BY AUTOMATIC STORAGE</code> Db2 creates files in the storage path and grows them on demand. Database-managed (<code>MANAGED BY DATABASE</code>) and system-managed (<code>MANAGED BY SYSTEM</code>) spaces exist too.",
+          "commands": [
+            "db2 \"create large tablespace tslab pagesize 8k managed by automatic storage\"",
+            "db2 \"select varchar(tbsp_name,18) name, tbsp_type, tbsp_page_size, tbsp_total_pages, tbsp_used_pages, tbsp_state from table(mon_get_tablespace(null,-2))\""
+          ]
+        },
+        {
+          "title": "Step 6 • A buffer pool",
+          "tag": "CREATE BUFFERPOOL",
+          "explanation": "The <strong>buffer pool</strong> is the page cache. Each table space uses exactly one pool of the same page size. A dedicated pool isolates a table space from the rest. Size is in pages (5000 x 8 KB = 40 MB).",
+          "commands": [
+            "db2 \"create bufferpool bp_lab size 5000 pagesize 8k\"",
+            "db2 \"alter tablespace tslab bufferpool bp_lab\"",
+            "db2 \"select varchar(t.tbspace,18) tbspace, varchar(b.bpname,15) bpname, b.npages from syscat.tablespaces t join syscat.bufferpools b on t.bufferpoolid = b.bufferpoolid\""
+          ]
+        },
+        {
+          "title": "Step 7 • Storage groups",
+          "tag": "STOGROUPS",
+          "explanation": "A <strong>storage group</strong> is a set of storage paths. By default there is one group <code>IBMSTOGROUP</code> with the path chosen at <code>CREATE DATABASE</code>. Table spaces can be assigned to different groups (fast SSD versus cheap disk).",
+          "commands": [
+            "db2 \"select varchar(sgname,20) sg, defaultsg, overhead, devicereadrate from syscat.stogroups\"",
+            "db2pd -db sample -storagepaths"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d6",
+      "tabTitle": "6: Table Spaces & Storage",
+      "title": "Lab 6: Table spaces, containers and storage groups",
+      "description": "Administering storage is the core DBA job. A <strong>table space</strong> maps tables to <strong>containers</strong> (files or directories). <strong>Automatic storage</strong> table spaces get their containers from a <strong>storage group</strong> and grow by themselves; <strong>database-managed (DMS)</strong> table spaces have fixed containers that the DBA extends, resizes and reduces. This lab makes a DMS table space, fills it up on purpose, extends it, and moves data between storage groups. It builds on Lab 5 (schema <code>LAB</code>).",
+      "steps": [
+        {
+          "title": "Step 1 • How full are my table spaces?",
+          "tag": "TBSP_UTILIZATION",
+          "explanation": "<code>SYSIBMADM.TBSP_UTILIZATION</code> reports size, used and free space and the <strong>high water mark</strong> (the highest used page, below which space cannot be given back). <code>LIST TABLESPACES SHOW DETAIL</code> is the classic command form with the table space <em>state</em>.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"select varchar(tbsp_name,16) tbspace, tbsp_type, tbsp_total_size_kb/1024 total_mb, tbsp_used_size_kb/1024 used_mb, tbsp_free_size_kb/1024 free_mb, tbsp_utilization_percent pct from sysibmadm.tbsp_utilization order by 1\"",
+            "db2 list tablespaces show detail | grep -E 'Name|State|Total pages|Used pages|High water' | head -30"
+          ]
+        },
+        {
+          "title": "Step 2 • Create a DMS table space with a file container",
+          "tag": "MANAGED BY DATABASE",
+          "explanation": "A DMS container is a pre-allocated file (or raw device). 2000 pages x 8 KB = 16 MB. The container list shows path and size; this is what a DBA has to monitor, because a DMS table space does <strong>not</strong> grow by itself.",
+          "commands": [
+            "db2 \"create large tablespace tsfile pagesize 8k managed by database using (file '/database/data/tsfile.c1' 2000) bufferpool bp_lab\"",
+            "db2 \"select varchar(tbsp_name,12) tbspace, varchar(container_name,40) container, total_pages, usable_pages from sysibmadm.container_utilization where tbsp_name = 'TSFILE'\"",
+            "ls -l /database/data/tsfile.c1"
+          ]
+        },
+        {
+          "title": "Step 3 • Fill it until it is full (on purpose)",
+          "tag": "SQL0289N",
+          "explanation": "A recursive CTE generates 100 000 rows of about 200 bytes - more than the 16 MB container holds. The statement fails with <code>SQL0289N</code> (no space in the table space) and is rolled back. In real life you want the monitoring to warn you <em>before</em> this happens.",
+          "commands": [
+            "db2 \"set current schema = lab\"",
+            "db2 \"create table t_fill (id integer not null, pad char(200) not null default 'x') in tsfile\"",
+            "db2 \"insert into t_fill (id) with r(n) as (values 1 union all select n+1 from r where n < 100000) select n from r\"",
+            "db2 \"select count(*) from t_fill\"",
+            "db2 \"select varchar(tbsp_name,12) tbspace, tbsp_free_size_kb/1024 free_mb, tbsp_utilization_percent pct from sysibmadm.tbsp_utilization where tbsp_name = 'TSFILE'\""
+          ]
+        },
+        {
+          "title": "Step 4 • Extend the table space",
+          "tag": "ALTER TABLESPACE EXTEND",
+          "explanation": "<code>EXTEND</code> adds pages to the existing containers (<code>RESIZE</code> sets the new total, <code>ADD</code> adds a new container file, which triggers a <strong>rebalance</strong> of the data). Extending is online. Then the same insert works.",
+          "commands": [
+            "db2 \"alter tablespace tsfile extend (all 4000)\"",
+            "db2 \"select varchar(container_name,40) container, total_pages from sysibmadm.container_utilization where tbsp_name = 'TSFILE'\"",
+            "db2 \"insert into t_fill (id) with r(n) as (values 1 union all select n+1 from r where n < 100000) select n from r\"",
+            "db2 \"select count(*) from t_fill\"",
+            "ls -l /database/data/tsfile.c1"
+          ]
+        },
+        {
+          "title": "Step 5 • Give space back: reduce",
+          "tag": "REDUCE",
+          "explanation": "Space can only be returned from <strong>above the high water mark</strong>. As long as the table exists, the data are below it. After dropping the table, <code>REDUCE (ALL CONTAINERS n)</code> (in pages) shrinks the containers; <code>RESIZE</code> sets an explicit size. Neither can go below the high water mark.",
+          "commands": [
+            "db2 \"select varchar(tbsp_name,12) tbspace, tbsp_total_pages, tbsp_used_pages, tbsp_page_top from table(mon_get_tablespace('TSFILE', -2))\"",
+            "db2 \"drop table t_fill\"",
+            "db2 \"alter tablespace tsfile reduce (all containers 2500)\"",
+            "db2 \"select varchar(tbsp_name,12) tbspace, tbsp_total_pages, tbsp_used_pages, tbsp_page_top from table(mon_get_tablespace('TSFILE', -2))\"",
+            "ls -l /database/data/tsfile.c1"
+          ]
+        },
+        {
+          "title": "Step 6 • Automatic storage: grow and the maximum size",
+          "tag": "AUTORESIZE",
+          "explanation": "Automatic storage table spaces have <code>AUTORESIZE YES</code>, an <code>INCREASESIZE</code> (default 10 %) and optionally a <code>MAXSIZE</code>. The initial size of the demo table spaces is small and they extend when needed. Check the properties of the table spaces of the SAMPLE database.",
+          "commands": [
+            "db2 \"select varchar(tbsp_name,18) tbspace, tbsp_auto_resize_enabled auto_resize, tbsp_increase_size_percent incr_pct, tbsp_max_size max_size, tbsp_using_auto_storage auto_stor from table(mon_get_tablespace(null,-2)) order by 1\"",
+            "db2 \"alter tablespace tslab maxsize 500 m\"",
+            "db2 \"select varchar(tbsp_name,12) tbspace, tbsp_max_size max_size from table(mon_get_tablespace('TSLAB',-2))\""
+          ]
+        },
+        {
+          "title": "Step 7 • Storage groups: move a table space to other storage",
+          "tag": "CREATE STOGROUP",
+          "explanation": "A <strong>storage group</strong> is a set of paths with common speed characteristics (fast SSD / slow HDD). <code>ALTER TABLESPACE ... USING STOGROUP</code> moves a table space online: Db2 rebalances the data in the background and the old paths become free. We create a second group on another directory and move <code>TSLAB</code> to it.",
+          "commands": [
+            "mkdir -p /database/data/sg2",
+            "db2 \"create stogroup sg2 on '/database/data/sg2'\"",
+            "db2 \"alter tablespace tslab using stogroup sg2\"",
+            "db2 \"select varchar(t.tbspace,16) tbspace, varchar(s.sgname,14) stogroup from syscat.tablespaces t left join syscat.stogroups s on s.sgid = t.sgid order by 1\"",
+            "sleep 5; ls -R /database/data/sg2 | head -12"
+          ]
+        },
+        {
+          "title": "Step 8 • Move it back and clean up",
+          "tag": "DROP STOGROUP",
+          "explanation": "A storage group can be dropped only when no table space uses it. Moving back uses the same statement. <code>db2pd -storagegroups</code> shows the state of the paths.",
+          "commands": [
+            "db2 \"alter tablespace tslab using stogroup ibmstogroup\"",
+            "db2 \"alter tablespace tslab maxsize none\"",
+            "sleep 5; db2 \"drop stogroup sg2\"",
+            "db2 \"drop tablespace tsfile\"",
+            "db2pd -db sample -storagegroups | head -14"
+          ]
+        },
+        {
+          "title": "Step 9 • Table space states and quiesce",
+          "tag": "QUIESCE TABLESPACES",
+          "explanation": "Maintenance tasks put table spaces into states: <em>0x0000</em> normal, <em>0x0001</em> quiesced share, <em>0x0004</em> quiesced exclusive, <em>0x0080</em> backup pending, <em>0x0100</em> roll forward pending ... <code>QUIESCE TABLESPACES FOR TABLE</code> lets only the quiescing session change data; <code>RESET</code> releases it. Every table space state is visible in <code>LIST TABLESPACES</code>.",
+          "commands": [
+            "db2 \"quiesce tablespaces for table db2inst1.employee share\"",
+            "db2 list tablespaces | grep -B2 -A1 'State' | grep -E 'Name|State' | head -14",
+            "db2 \"quiesce tablespaces for table db2inst1.employee reset\"",
+            "db2 list tablespaces | grep -E 'State' | sort | uniq -c"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d7",
+      "tabTitle": "7: Catalog & DDL",
+      "title": "Lab 7: The catalog, administrative views and DDL tools",
+      "description": "Everything about a database is described in the <strong>catalog</strong>: views in <code>SYSCAT</code> (documented, stable), <code>SYSSTAT</code> (updatable statistics) and <code>SYSIBMADM</code> (administrative views with monitoring data). The DBA needs to read them, to <strong>extract DDL</strong> with <code>db2look</code>, to <strong>move data</strong> with <code>db2move</code> and to <strong>copy a schema</strong>. Little SQL is needed.",
+      "steps": [
+        {
+          "title": "Step 1 • What is in the catalog?",
+          "tag": "SYSCAT",
+          "explanation": "The catalog tables are in <code>SYSIBM</code> (internal); the <code>SYSCAT</code> views on top of them are what you use. They are always there and always current. The administrative views of <code>SYSIBMADM</code> are ready-made reports.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"select count(*) syscat_views from syscat.tables where tabschema = 'SYSCAT'\"",
+            "db2 \"select varchar(tabname,28) tabname from syscat.tables where tabschema = 'SYSCAT' and tabname in ('TABLES','COLUMNS','INDEXES','TABLESPACES','BUFFERPOOLS','DBAUTH','TABAUTH','ROLES','PACKAGES','STOGROUPS','SCHEMATA') order by 1\"",
+            "db2 \"select count(*) sysibmadm_views from syscat.tables where tabschema = 'SYSIBMADM'\""
+          ]
+        },
+        {
+          "title": "Step 2 • A few administrative views",
+          "tag": "SYSIBMADM",
+          "explanation": "Configuration through SQL: <code>DBCFG</code> and <code>DBMCFG</code>, environment: <code>ENV_INST_INFO</code> and <code>ENV_SYS_INFO</code>, privileges: <code>PRIVILEGES</code>, <code>AUTHORIZATIONIDS</code>, the registry: <code>REG_VARIABLES</code>.",
+          "commands": [
+            "db2 \"select varchar(name,20) name, varchar(value,20) value, varchar(deferred_value,20) deferred from sysibmadm.dbcfg where name in ('logfilsiz','logprimary','logsecond','locklist','sortheap','locktimeout') order by 1\"",
+            "db2 \"select varchar(reg_var_name,20) variable, varchar(reg_var_value,20) value from sysibmadm.reg_variables where reg_var_value <> ''\"",
+            "db2 \"select varchar(authid,12) authid, authidtype from sysibmadm.authorizationids\""
+          ]
+        },
+        {
+          "title": "Step 3 • Extract the DDL of tables",
+          "tag": "db2look -e",
+          "explanation": "<code>db2look</code> reverse-engineers the DDL: <code>-e</code> extract DDL, <code>-t</code> choose tables, <code>-z</code> a schema, <code>-l</code> table spaces and buffer pools, <code>-x</code> authorisation (GRANT) statements, <code>-o</code> output file. The output can be run on another database with <code>db2 -tvf</code>.",
+          "commands": [
+            "db2look -d sample -t department employee -e -o /tmp/dept.ddl; grep -vE '^--|^$' /tmp/dept.ddl | head -30",
+            "db2look -d sample -l -o /tmp/ts.ddl; grep -iE 'CREATE (BUFFERPOOL|LARGE|REGULAR|TABLESPACE|USER)' /tmp/ts.ddl | cut -c1-110"
+          ]
+        },
+        {
+          "title": "Step 4 • Copy the statistics: mimic mode",
+          "tag": "db2look -m",
+          "explanation": "<code>db2look -m</code> generates <code>UPDATE SYSSTAT</code> statements that copy the <strong>statistics</strong> of a production database to a small test database, so that the optimizer in test chooses the same plans without the data. Also <code>-f</code> for the configuration parameters that influence the optimizer.",
+          "commands": [
+            "db2look -d sample -t employee -m -o /tmp/mimic.sql; grep -c 'UPDATE SYSSTAT' /tmp/mimic.sql",
+            "grep -iE 'UPDATE SYSSTAT.TABLES' -A8 /tmp/mimic.sql | head -14"
+          ]
+        },
+        {
+          "title": "Step 5 • Move data with db2move",
+          "tag": "db2move",
+          "explanation": "<code>db2move</code> exports (and imports, loads) many tables with one command and writes the table list to <code>db2move.lst</code>. Together with <code>db2look</code> it clones a database or a schema. We export two tables, then import them back with <code>INSERT_UPDATE</code> (no duplicates).",
+          "commands": [
+            "mkdir -p /tmp/mv && cd /tmp/mv && db2move sample export -tn db2inst1.department,db2inst1.employee | tail -8",
+            "ls /tmp/mv | head; cat /tmp/mv/db2move.lst",
+            "cd /tmp/mv && db2move sample import -io insert_update | tail -8"
+          ]
+        },
+        {
+          "title": "Step 6 • Copy a whole schema",
+          "tag": "ADMIN_COPY_SCHEMA",
+          "explanation": "We build a small schema <code>LAB</code> and then copy it, with indexes and constraints, into a new schema <code>LAB2</code> with a single procedure call: a typical task before an application test. The administrative routines keep their work tables in the table space <code>SYSTOOLSPACE</code>, which does not exist in a fresh database - we create it first (this is also what makes the Db2 health and maintenance tools work). The two error table names receive problems, if any.",
+          "commands": [
+            "db2 \"set current schema = lab\"",
+            "db2 \"create table lab.dept like db2inst1.department in tslab\"",
+            "db2 \"create table lab.emp like db2inst1.employee in tslab\"",
+            "db2 \"insert into lab.dept select * from db2inst1.department\"",
+            "db2 \"insert into lab.emp select * from db2inst1.employee\"",
+            "db2 \"alter table lab.emp add constraint pk_emp primary key (empno)\"",
+            "db2 \"call sysproc.admin_copy_schema('LAB', 'LAB2', 'COPY', null, null, null, 'DB2INST1', 'COPYERR')\"",
+            "db2 \"select varchar(tabschema,6) schema, varchar(tabname,10) tabname, card from syscat.tables where tabschema in ('LAB','LAB2') and type = 'T' order by 1,2\"",
+            "db2 \"select count(*) from lab2.emp\""
+          ]
+        },
+        {
+          "title": "Step 7 • Dependencies and invalid objects",
+          "tag": "SYSCAT.TABDEP",
+          "explanation": "Dropping an object invalidates dependent views and packages. <code>SYSCAT.TABDEP</code> and <code>SYSCAT.PACKAGEDEP</code> show who depends on whom. <code>SYSCAT.INVALIDOBJECTS</code> lists everything that needs revalidation (<code>SYSPROC.ADMIN_REVALIDATE_DB_OBJECTS</code>).",
+          "commands": [
+            "db2 \"select varchar(tabname,12) tabname, varchar(bname,12) depends_on, dtype from syscat.tabdep where tabschema = 'DB2INST1' and bschema = 'DB2INST1' and bname in ('EMPLOYEE','DEPARTMENT') fetch first 8 rows only\"",
+            "db2 \"select count(*) invalid_objects from syscat.invalidobjects\"",
+            "db2 \"call sysproc.admin_revalidate_db_objects(null, null, null)\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d8",
+      "tabTitle": "8: Maintenance",
+      "title": "Lab 8: Maintenance - RUNSTATS, REORG, REBIND and automatic maintenance",
+      "description": "A healthy database needs three regular jobs: <strong>RUNSTATS</strong> (statistics for the optimizer), <strong>REORG</strong> (defragment tables and indexes after many deletes and updates) and <strong>REBIND</strong> (recompile static SQL with new statistics). Db2 can do them automatically (<code>AUTO_MAINT</code>). We create the table <code>LAB.BIG</code> (200 000 rows), damage it and repair it.",
+      "steps": [
+        {
+          "title": "Step 1 • Create the work table",
+          "tag": "recursive CTE",
+          "explanation": "A <strong>recursive common table expression</strong> generates the rows 1..200 000. The log of this database is small (3 primary + 10 secondary files of 4 MB, see Lab 11), so the rows are loaded in five chunks of 40 000 rows, each one its own transaction.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"set current schema = lab\"",
+            "db2 \"create table big (id integer not null primary key, customer_id integer not null, order_date date not null, status varchar(10) not null, amount decimal(9,2) not null, note varchar(40)) in tslab\"",
+            "time for k in 0 40000 80000 120000 160000; do db2 \"insert into big with r(n) as (values 1 union all select n+1 from r where n < 40000) select n+$k, mod((n+$k)*7919, 5000) + 1, current date - mod((n+$k)*31, 730) days, case mod(n,10) when 0 then 'CANCELLED' when 1 then 'NEW' when 2 then 'NEW' when 3 then 'PAID' when 4 then 'PAID' else 'SHIPPED' end, decimal(mod((n+$k)*37, 99999) + 1, 9, 2), 'row number ' || (n+$k) from r\"; done",
+            "db2 \"select count(*) from big\""
+          ]
+        },
+        {
+          "title": "Step 2 • Statistics: none yet",
+          "tag": "SYSCAT.TABLES",
+          "explanation": "A new table has <code>CARD = -1</code> (unknown) and no statistics time. The optimizer uses default assumptions. Automatic <code>RUNSTATS</code> would collect them after a while; <code>RUNSTATS</code> does it now. <code>WITH DISTRIBUTION</code> adds the value distribution for skewed columns; <code>TABLESAMPLE</code> reads only a sample of rows (faster on huge tables).",
+          "commands": [
+            "db2 \"select varchar(tabname,10) tabname, card, npages, fpages, overflow, stats_time from syscat.tables where tabschema = 'LAB' and tabname = 'BIG'\"",
+            "time db2 \"runstats on table lab.big with distribution and detailed indexes all\"",
+            "db2 \"select varchar(tabname,10) tabname, card, npages, fpages, overflow, stats_time from syscat.tables where tabschema = 'LAB' and tabname = 'BIG'\"",
+            "db2 \"runstats on table lab.big with distribution and sampled detailed indexes all tablesample bernoulli (10)\""
+          ]
+        },
+        {
+          "title": "Step 3 • Fragment the table: delete three quarters",
+          "tag": "DELETE",
+          "explanation": "Deleting rows leaves empty space in the pages; the table does not shrink. The delete of 150 000 rows is done in 3 chunks so the log is not stressed (<code>COMMIT</code> after every chunk is automatic in the CLP). Afterwards the table is still as large as before - this is <strong>fragmentation</strong>.",
+          "commands": [
+            "db2 \"delete from big where id between 1 and 50000 and mod(id,4) <> 0\"",
+            "db2 \"delete from big where id between 50001 and 100000 and mod(id,4) <> 0\"",
+            "db2 \"delete from big where id between 100001 and 200000 and mod(id,4) <> 0\"",
+            "db2 \"select count(*) from big\"",
+            "db2 \"select varchar(tabname,10) tabname, data_object_p_size dataKB, index_object_p_size indexKB, reclaimable_space reclaimKB from table(sysproc.admin_get_tab_info('LAB','BIG'))\""
+          ]
+        },
+        {
+          "title": "Step 4 • REORGCHK - is a reorganisation needed?",
+          "tag": "REORGCHK",
+          "explanation": "<code>REORGCHK UPDATE STATISTICS</code> refreshes statistics and evaluates formulas F1-F8 for tables and indexes; a <code>*</code> in the <strong>REORG</strong> column says that a threshold is exceeded. F2 (space used by data in pages) and F3 (pages containing data) are the typical signs after many deletes.",
+          "commands": [
+            "db2 \"reorgchk update statistics on table lab.big\" | head -40"
+          ]
+        },
+        {
+          "title": "Step 5 • REORG the table",
+          "tag": "REORG TABLE",
+          "explanation": "<strong>Offline</strong> REORG rebuilds the table in a shadow copy (fast, but readers only; writers wait). <code>INPLACE ALLOW WRITE ACCESS</code> works online, page by page, slower. Offline REORG on 50 000 rows takes seconds. Afterwards <code>RUNSTATS</code> (REORG does not update statistics) and compare the size.",
+          "commands": [
+            "db2 \"reorg table lab.big\"",
+            "db2 \"runstats on table lab.big with distribution and detailed indexes all\"",
+            "db2 \"select varchar(tabname,10) tabname, data_object_p_size dataKB, index_object_p_size indexKB, reclaimable_space reclaimKB from table(sysproc.admin_get_tab_info('LAB','BIG'))\""
+          ]
+        },
+        {
+          "title": "Step 6 • REORG indexes and monitor progress",
+          "tag": "REORG INDEXES",
+          "explanation": "Indexes also fragment. <code>REORG INDEXES ALL FOR TABLE ... ALLOW WRITE ACCESS</code> is an online index rebuild. <code>LIST UTILITIES SHOW DETAIL</code> shows running utilities (REORG, RUNSTATS, LOAD, BACKUP) with progress; <code>SYSIBMADM.SNAPTAB_REORG</code> shows the reorg status per table.",
+          "commands": [
+            "db2 \"reorg indexes all for table lab.big allow write access\"",
+            "db2 list utilities show detail",
+            "db2 \"select varchar(tabname,10) tabname, reorg_type, reorg_status, reorg_completion from sysibmadm.snaptab_reorg where tabschema = 'LAB'\""
+          ]
+        },
+        {
+          "title": "Step 7 • REBIND and db2rbind",
+          "tag": "REBIND",
+          "explanation": "<strong>Static SQL</strong> (packages bound at compile time) keeps the access plan it got when it was bound. After <code>RUNSTATS</code> or an index change <code>REBIND</code> recompiles it. <code>db2rbind</code> rebinds all packages of a database and logs the result. <code>SYSCAT.PACKAGES</code> shows when each package was last bound.",
+          "commands": [
+            "db2 \"select count(*) packages, max(last_bind_time) last_bind from syscat.packages where pkgschema = 'NULLID'\"",
+            "db2rbind sample -l /tmp/rbind.log all; tail -4 /tmp/rbind.log"
+          ]
+        },
+        {
+          "title": "Step 8 • Automatic maintenance",
+          "tag": "AUTO_MAINT",
+          "explanation": "A hierarchy of switches: <code>AUTO_MAINT</code> (master) over <code>AUTO_TBL_MAINT</code> over <code>AUTO_RUNSTATS</code>, <code>AUTO_REORG</code>, <code>AUTO_STATS_PROF</code>, <code>AUTO_STMT_STATS</code> and <code>AUTO_DB_BACKUP</code>. A new database already runs automatic RUNSTATS. Db2 runs the jobs in the <em>maintenance windows</em> that are defined as XML (<code>AUTO_MAINT_POLICY</code>), which the same-named policy procedure can read.",
+          "commands": [
+            "db2 get db cfg for sample | grep -E 'AUTO_MAINT|AUTO_TBL_MAINT|AUTO_RUNSTATS|AUTO_REORG|AUTO_DB_BACKUP|AUTO_STMT_STATS|AUTO_STATS_PROF'",
+            "db2 \"update db cfg for sample using AUTO_REORG ON\"",
+            "db2 \"update db cfg for sample using AUTO_REORG OFF\""
+          ]
+        },
+        {
+          "title": "Step 9 • Run an administrative command from SQL",
+          "tag": "ADMIN_CMD",
+          "explanation": "<code>SYSPROC.ADMIN_CMD</code> executes <code>RUNSTATS</code>, <code>REORG</code>, <code>EXPORT</code>, <code>LOAD</code>, <code>BACKUP</code> and many more as an SQL call. This is how scripts, JDBC applications and the <strong>administrative task scheduler</strong> run DBA jobs without CLP access.",
+          "commands": [
+            "db2 \"call sysproc.admin_cmd('RUNSTATS ON TABLE lab.big WITH DISTRIBUTION AND INDEXES ALL')\"",
+            "db2 \"call sysproc.admin_cmd('EXPORT TO /tmp/big_sample.del OF DEL SELECT id, status, amount FROM lab.big FETCH FIRST 5 ROWS ONLY')\"",
+            "cat /tmp/big_sample.del"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d9",
+      "tabTitle": "9: Indexes & EXPLAIN",
+      "title": "Lab 9: Indexes and access plans",
+      "description": "The Db2 <strong>optimizer</strong> chooses the access plan from the <strong>statistics</strong> stored in the catalog. Workflow: look at the plan - add an index - look again. Plans are made visible with the <code>EXPLAIN</code> tables and <code>db2exfmt</code>, or quickly with <code>db2expln</code>. The table is <code>LAB.BIG</code> from Lab 8 (statistics are current).",
+      "steps": [
+        {
+          "title": "Step 1 • Create the EXPLAIN tables",
+          "tag": "SYSINSTALLOBJECTS",
+          "explanation": "Plans are stored in the <code>EXPLAIN_*</code> tables. They are created once per schema with a built-in procedure and stay empty until you explain something.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"set current schema = lab\"",
+            "db2 \"CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), CAST(NULL AS VARCHAR(128)))\""
+          ]
+        },
+        {
+          "title": "Step 2 • A query without a useful index",
+          "tag": "EXPLAIN PLAN FOR",
+          "explanation": "<code>EXPLAIN PLAN FOR &lt;statement&gt;</code> does not run the statement but stores the plan; <code>db2exfmt</code> formats it. Look for <code>TBSCAN</code> (full table scan) of <code>LAB.BIG</code> and the total cost.",
+          "commands": [
+            "db2 \"explain plan for select id, amount from lab.big where customer_id = 1234 and status = 'PAID'\"",
+            "db2exfmt -d sample -1 -o /tmp/plan1.txt >/dev/null; sed -n '/Access Plan/,/Extended Diagnostic/p' /tmp/plan1.txt | head -30"
+          ]
+        },
+        {
+          "title": "Step 3 • Add an index",
+          "tag": "CREATE INDEX",
+          "explanation": "An index on <code>(customer_id, status)</code> serves this query. <code>COLLECT DETAILED STATISTICS</code> gathers statistics while the index is built.",
+          "commands": [
+            "time db2 \"create index lab.ix_big_cust on lab.big (customer_id, status) collect detailed statistics\"",
+            "db2 \"select varchar(indname,20) indname, colnames, uniquerule, fullkeycard, nleaf from syscat.indexes where tabschema = 'LAB' and tabname = 'BIG'\""
+          ]
+        },
+        {
+          "title": "Step 4 • The same query again",
+          "tag": "IXSCAN",
+          "explanation": "The plan now uses an <code>IXSCAN</code> with a <code>FETCH</code> of the data page; the cost drops by more than an order of magnitude.",
+          "commands": [
+            "db2 \"explain plan for select id, amount from lab.big where customer_id = 1234 and status = 'PAID'\"",
+            "db2exfmt -d sample -1 -o /tmp/plan2.txt >/dev/null; sed -n '/Access Plan/,/Extended Diagnostic/p' /tmp/plan2.txt | head -30"
+          ]
+        },
+        {
+          "title": "Step 5 • Quick plans with db2expln",
+          "tag": "db2expln",
+          "explanation": "<code>db2expln</code> prints the access plan directly from the command line without the explain tables. <code>-g</code> adds a graph of the operators. The query on <code>order_date</code> has no index.",
+          "commands": [
+            "db2expln -d sample -q \"select count(*) from lab.big where order_date = current date - 5 days\" -t -g | tail -25"
+          ]
+        },
+        {
+          "title": "Step 6 • Ask the Design Advisor",
+          "tag": "db2advis",
+          "explanation": "<code>db2advis</code> proposes indexes (and other objects) for a statement or a workload and estimates the benefit. <code>-m I</code> asks for indexes only.",
+          "commands": [
+            "db2advis -d sample -m I -s \"select id, amount from lab.big where order_date = current date - 5 days\" | grep -iE 'CREATE|benefit|solutions evaluated'"
+          ]
+        },
+        {
+          "title": "Step 7 • Which indexes are used? Which cost?",
+          "tag": "MON_GET_INDEX",
+          "explanation": "Every index must be maintained at each insert, update of an indexed column and delete: too many indexes slow down writes and use space. <code>MON_GET_INDEX</code> shows how often an index is really used and how often its keys are updated, so unused ones can be dropped.",
+          "commands": [
+            "db2 \"select varchar(i.indname,20) indname, t.index_scans, t.index_only_scans, t.key_updates from table(mon_get_index('LAB', 'BIG', -2)) as t join syscat.indexes i on i.iid = t.iid and i.tabschema = 'LAB' and i.tabname = 'BIG' order by 1\"",
+            "db2 \"select varchar(indname,20) indname, lastused from syscat.indexes where tabschema = 'LAB' and tabname = 'BIG'\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d10",
+      "tabTitle": "10: Connections",
+      "title": "Lab 10: Connections, applications and remote access (two terminals)",
+      "description": "The DBA must see who is connected, end runaway sessions and allow remote clients. T2 plays the application; T1 plays the DBA. Remote access means <strong>cataloguing</strong> a node (host and port) and a database alias on the client, and the server listening on its port (<code>DB2COMM</code>, <code>SVCENAME</code>).",
+      "splitTerminal": true,
+      "steps": [
+        {
+          "title": "Step 1 • DBA view: nobody is connected - T1",
+          "tag": "LIST APPLICATIONS",
+          "targetTerminal": 1,
+          "explanation": "<code>LIST APPLICATIONS SHOW DETAIL</code> shows every connection of the instance: user, application name, handle, database, status, platform, process ID. <code>SYSIBMADM.APPLICATIONS</code> is the SQL view. Only the DBA's own session appears right now.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 list applications show detail | cut -c1-140",
+            "db2 \"select agent_id, varchar(appl_name,12) appl, varchar(authid,10) authid, varchar(appl_status,14) status, varchar(client_nname,14) client from sysibmadm.applications\""
+          ]
+        },
+        {
+          "title": "Step 2 • The DBA allows the user in - T1",
+          "tag": "GRANT CONNECT",
+          "targetTerminal": 1,
+          "explanation": "The application will connect as <code>alice</code> (an OS user created by the container, password = <code>DB_PASSWORD</code>, <code>db2lab123</code> by default). She needs the <code>CONNECT</code> privilege on the database first; the DBA grants it in T1.",
+          "commands": [
+            "db2 \"grant connect on database to user alice\""
+          ]
+        },
+        {
+          "title": "Step 2b • Alice connects - T2",
+          "tag": "CONNECT USER",
+          "targetTerminal": 2,
+          "explanation": "T2 connects explicitly with user and password, which forces a <strong>password authentication</strong> against the operating system.",
+          "commands": [
+            "db2 connect to sample user alice using db2lab123",
+            "db2 \"values (current user, session_user, application_id())\""
+          ]
+        },
+        {
+          "title": "Step 3 • Who is connected now? - T1",
+          "tag": "MON_GET_CONNECTION",
+          "targetTerminal": 1,
+          "explanation": "T1 sees alice's connection with her application handle. The <code>APPLICATION_HANDLE</code> is the key for every monitor function and for <code>FORCE APPLICATION</code>. <code>db2pd -db sample -applications</code> shows the same from instance memory.",
+          "commands": [
+            "db2 list applications | cut -c1-110",
+            "db2 \"select application_handle handle, varchar(system_auth_id,10) authid, varchar(client_applname,14) appl, varchar(client_hostname,12) client_host, connection_start_time from table(mon_get_connection(null,-2))\"",
+            "db2pd -db sample -applications | head -12"
+          ]
+        },
+        {
+          "title": "Step 4 • Remove the user - T1",
+          "tag": "FORCE APPLICATION",
+          "targetTerminal": 1,
+          "explanation": "<code>FORCE APPLICATION (handle)</code> ends a connection (asynchronously). The application receives <code>SQL1224N</code> on its next statement. Take the handle from step 3. <code>FORCE APPLICATION ALL</code> removes everybody, as needed before an offline backup.",
+          "commands": [
+            "H=$(db2 -x \"select application_handle from table(mon_get_connection(null,-2)) where system_auth_id = 'ALICE'\" | tr -d ' '); echo handle=$H",
+            "db2 \"force application ($H)\"",
+            "sleep 3; db2 list applications | cut -c1-100"
+          ]
+        },
+        {
+          "title": "Step 5 • The application notices - T2",
+          "tag": "SQL1224N",
+          "targetTerminal": 2,
+          "explanation": "Alice's next statement fails: the connection was forced off. The application has to reconnect.",
+          "commands": [
+            "db2 \"values 1\"",
+            "db2 connect reset"
+          ]
+        },
+        {
+          "title": "Step 6 • Prevent new connections: quiesce - T1",
+          "tag": "QUIESCE DATABASE",
+          "targetTerminal": 1,
+          "explanation": "<code>QUIESCE DATABASE IMMEDIATE</code> disconnects everybody and refuses all but administrators until <code>UNQUIESCE</code>: a maintenance window in one statement. Alice is locked out meanwhile (<code>SQL1611N</code> or <code>SQL1224N</code>).",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"quiesce database immediate force connections\"",
+            "db2 connect reset; db2 connect to sample",
+            "db2 \"unquiesce database\""
+          ]
+        },
+        {
+          "title": "Step 7 • Limit connections - T1",
+          "tag": "MAX_CONNECTIONS / MAXAPPLS",
+          "targetTerminal": 1,
+          "explanation": "Connection concentration is configured at instance level (<code>MAX_CONNECTIONS</code>, <code>MAX_COORDAGENTS</code>, normally <code>AUTOMATIC</code>) and per database (<code>MAXAPPLS</code>). The agents that serve the connections are pooled (<code>NUM_POOLAGENTS</code>).",
+          "commands": [
+            "db2 get dbm cfg | grep -E 'MAX_CONNECTIONS|MAX_COORDAGENTS|NUM_POOLAGENTS|NUM_INITAGENTS'",
+            "db2 get db cfg for sample | grep -E 'MAXAPPLS|AVG_APPLS'"
+          ]
+        },
+        {
+          "title": "Step 8 • Server side of remote access - T1",
+          "tag": "DB2COMM / SVCENAME",
+          "targetTerminal": 1,
+          "explanation": "The server listens on a TCP port when <code>DB2COMM=TCPIP</code> and <code>SVCENAME</code> is set (here the service <code>db2c_db2inst1</code> = port 50000, published by the container to the host as 50000). <code>db2pd -edus</code> shows the listener thread <code>db2tcpcm</code>.",
+          "commands": [
+            "db2set DB2COMM",
+            "db2 get dbm cfg | grep SVCENAME",
+            "grep db2c_db2inst1 /etc/services",
+            "(ss -ltn 2>/dev/null || netstat -ltn) | grep -E ':50000|:55000'"
+          ]
+        },
+        {
+          "title": "Step 9 • Client side: catalog a node and a database - T1",
+          "tag": "CATALOG TCPIP NODE",
+          "targetTerminal": 1,
+          "explanation": "A client needs two directory entries. The <strong>node directory</strong> says where the server is (<code>host + port</code>), the <strong>database directory</strong> maps an alias to a node. Here the container is its own client: node <code>LOOP</code> = <code>localhost:50000</code>, alias <code>RSAMPLE</code>. A connection through the alias goes through TCP/IP and requires authentication, even for the instance owner.",
+          "commands": [
+            "db2 catalog tcpip node loop remote localhost server 50000",
+            "db2 catalog database sample as rsample at node loop",
+            "db2 terminate",
+            "db2 list node directory",
+            "db2 list db directory | grep -E 'alias|Node name|Directory entry type'"
+          ]
+        },
+        {
+          "title": "Step 10 • Connect remotely - T1",
+          "tag": "remote CONNECT",
+          "targetTerminal": 1,
+          "explanation": "The remote connection needs user and password; this is what a JDBC or ODBC application on another computer does. Wrong password gives <code>SQL30082N</code> with reason 24. An ordinary user may not call the monitor functions (<code>SQL0551N</code>): monitoring needs <code>EXECUTE</code> on them or the <code>DATAACCESS</code>/<code>SQLADM</code> authority (Lab 14). The DBA sees the TCP client address of such a connection in <code>MON_GET_CONNECTION</code> (column <code>CLIENT_IPADDR</code>).",
+          "commands": [
+            "db2 connect to rsample user alice using db2lab123",
+            "db2 \"values (current user, current server)\"",
+            "db2 connect reset",
+            "db2 connect to rsample user alice using wrongpassword"
+          ]
+        },
+        {
+          "title": "Step 11 • Remove the catalog entries - T1",
+          "tag": "UNCATALOG",
+          "targetTerminal": 1,
+          "explanation": "The directories are just files; <code>UNCATALOG</code> removes an entry without touching the data. <code>db2 terminate</code> makes the CLP re-read the directories.",
+          "commands": [
+            "db2 uncatalog database rsample",
+            "db2 uncatalog node loop",
+            "db2 terminate",
+            "db2 list node directory",
+            "db2 connect to sample",
+            "db2 revoke connect on database from user alice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d11",
+      "tabTitle": "11: Logging",
+      "title": "Lab 11: Transaction log - files, usage and archive logging",
+      "description": "Every change is written to the <strong>transaction log</strong> before the data pages (<em>write-ahead logging</em>). The log makes <code>ROLLBACK</code>, crash recovery and roll-forward recovery possible. By default a database uses <strong>circular logging</strong>: log files are reused and only <em>crash recovery</em> is possible. <strong>Archive logging</strong> keeps every log file and is the precondition for online backup and point-in-time recovery (Lab 13). Directories <code>/database/backup</code> and <code>/database/archive</code> are prepared by the container.",
+      "steps": [
+        {
+          "title": "Step 1 • Log configuration",
+          "tag": "LOGFILSIZ / LOGPRIMARY",
+          "explanation": "<code>LOGFILSIZ</code> is the size of one log file in 4 KB pages (1024 = 4 MB), <code>LOGPRIMARY</code> files are allocated up front, <code>LOGSECOND</code> are added on demand (-1 = unlimited). <code>LOGARCHMETH1 = OFF</code> means circular logging. The active log directory holds the files <code>S0000000.LOG</code> ...",
+          "commands": [
+            "db2 connect to sample",
+            "db2 get db cfg for sample | grep -E 'LOGFILSIZ|LOGPRIMARY|LOGSECOND|LOGARCHMETH1|LOGBUFSZ|Path to log files|Log retain|Backup pending'",
+            "ls -lh $(db2 get db cfg for sample | sed -n 's/.*Path to log files *= *//p') | head -8"
+          ]
+        },
+        {
+          "title": "Step 2 • Log usage right now",
+          "tag": "MON_GET_TRANSACTION_LOG",
+          "explanation": "<code>TOTAL_LOG_USED</code> and <code>TOTAL_LOG_AVAILABLE</code> are in bytes; the <em>first active log</em> shows which file the oldest open transaction still needs. A long-running transaction pins the log and can fill it. <code>db2pd -logs</code> shows the same from instance memory.",
+          "commands": [
+            "db2 \"select total_log_used/1048576 used_mb, total_log_available/1048576 avail_mb, log_writes, first_active_log, current_active_log from table(mon_get_transaction_log(-1))\"",
+            "db2pd -db sample -logs | head -24"
+          ]
+        },
+        {
+          "title": "Step 3 • An open transaction pins the log",
+          "tag": "uncommitted UPDATE",
+          "explanation": "A transaction that stays open keeps its log records, and the log must keep everything from its first record on. We update 40 000 rows of <code>LAB.BIG</code> (created in Lab 8) without commit and look at the log use; <code>rollback</code> releases it. The 'oldest transaction' shown by <code>MON_GET_UNIT_OF_WORK</code> is what to look for when the log fills.",
+          "commands": [
+            "db2 \"set current schema = lab\"",
+            "db2 +c \"update big set amount = amount + 1 where id <= 40000\"",
+            "db2 \"select total_log_used/1048576 used_mb, total_log_available/1048576 avail_mb from table(mon_get_transaction_log(-1))\"",
+            "db2 \"select application_handle, uow_log_space_used/1024 log_kb, uow_start_time started from table(mon_get_unit_of_work(null,-1))\"",
+            "db2 rollback",
+            "db2 \"select total_log_used/1048576 used_mb from table(mon_get_transaction_log(-1))\""
+          ]
+        },
+        {
+          "title": "Step 4 • Fill the log on purpose",
+          "tag": "SQL0964C",
+          "explanation": "With 13 + 12 files of 4 MB (about 100 MB) a single transaction cannot be larger than the log. This update touches every row, writes before-images and after-images and fails with <code>SQL0964C</code> (log full) - the CLP rolls back, which takes as long as the work done. Real fixes: commit more often, make the log bigger, or use <code>LOAD</code>/<code>INSERT ... COMMITCOUNT</code> for bulk work.",
+          "commands": [
+            "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do db2 +c \"update big set amount = amount + 1\" | grep -E 'SQL0964C|DB20000I' | head -1; done; db2 rollback",
+            "db2 \"select total_log_used/1048576 used_mb from table(mon_get_transaction_log(-1))\"",
+            "db2diag -H 15m -g 'msgid=ADM1823E' | head -12"
+          ]
+        },
+        {
+          "title": "Step 5 • Change the log size online",
+          "tag": "UPDATE DB CFG",
+          "explanation": "<code>LOGFILSIZ</code> takes effect at the next database <em>activation</em>, <code>LOGSECOND</code> and (with new files) <code>LOGPRIMARY</code> too. Make the log bigger: 8 MB x 20 primary + 40 secondary files. New files are allocated and old ones deleted when the database is re-activated.",
+          "commands": [
+            "db2 terminate; db2 \"update db cfg for sample using LOGFILSIZ 2048 LOGPRIMARY 20 LOGSECOND 40\"",
+            "db2 \"force application all\"; db2 deactivate db sample; db2 activate db sample",
+            "db2 get db cfg for sample | grep -E 'LOGFILSIZ|LOGPRIMARY|LOGSECOND'",
+            "ls -lh $(db2 get db cfg for sample | sed -n 's/.*Path to log files *= *//p') | head -6"
+          ]
+        },
+        {
+          "title": "Step 6 • Switch to archive logging",
+          "tag": "LOGARCHMETH1",
+          "explanation": "<code>LOGARCHMETH1 DISK:/path</code> archives every full log file to a directory (in real life: a different disk, or TSM/Cloud object storage with <code>TSM:</code> or <code>VENDOR:</code>). The change needs a deactivation of the database (<code>SQL1363W</code>) and puts it into <strong>backup pending</strong>: the next connect fails with <code>SQL1116N</code>, because a full offline backup is mandatory - the old circular log cannot be rolled forward.",
+          "commands": [
+            "db2 terminate",
+            "db2 \"update db cfg for sample using LOGARCHMETH1 DISK:/database/archive\"",
+            "db2 \"force application all\"; db2 deactivate db sample",
+            "db2 connect to sample"
+          ]
+        },
+        {
+          "title": "Step 7 • The mandatory first backup",
+          "tag": "BACKUP DATABASE",
+          "explanation": "<code>BACKUP DATABASE</code> offline needs everybody disconnected: <code>db2 terminate</code> and <code>force application all</code> take care of it. The backup image is named <code>SAMPLE.0.db2inst1.DBPART000.&lt;timestamp&gt;.001</code>. Lab 12 deals with backup in detail.",
+          "commands": [
+            "db2 terminate; db2 \"force application all\"",
+            "time db2 \"backup database sample to /database/backup\"",
+            "db2 connect to sample",
+            "ls -lh /database/backup"
+          ]
+        },
+        {
+          "title": "Step 8 • Archive activity",
+          "tag": "ARCHIVE LOG",
+          "explanation": "Now every closed log file is copied to the archive. <code>ARCHIVE LOG FOR DATABASE</code> closes the current log file and archives it immediately (the active log keeps writing into the next file). <code>LIST HISTORY ARCHIVE LOG</code> shows what has been archived. The archive path is <code>/database/archive/db2inst1/SAMPLE/NODE0000/LOGSTREAM0000/C0000000/</code>.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 get db cfg for sample | grep -E 'LOGARCHMETH1|Backup pending|First active log'",
+            "db2 \"set current schema = lab\"",
+            "db2 \"update big set status = status where id <= 20000\"",
+            "db2 terminate",
+            "db2 \"archive log for database sample\"",
+            "ls -l /database/archive/db2inst1/SAMPLE/NODE0000/LOGSTREAM0000/C0000000/ | head",
+            "db2 list history archive log since 20200101 for sample | grep -E 'Log|File|Location' | head -12"
+          ]
+        },
+        {
+          "title": "Step 9 • Log management parameters",
+          "tag": "BLK_LOG_DSK_FUL / NUM_LOG_SPAN",
+          "explanation": "Safety valves: <code>MAX_LOG</code> limits the share of the log one transaction may use, <code>NUM_LOG_SPAN</code> limits how many log files one transaction may span, <code>BLK_LOG_DSK_FUL YES</code> makes Db2 wait and retry instead of failing when the disk is full. <code>LOGSECOND -1</code> (infinite logging) is possible only with archive logging.",
+          "commands": [
+            "db2 get db cfg for sample show detail | grep -E 'MAX_LOG|NUM_LOG_SPAN|BLK_LOG_DSK_FUL|LOGSECOND|LOGARCHCOMPR1|LOGARCHOPT1|FAILARCHPATH|NUMARCHRETRY|ARCHRETRYDELAY'",
+            "db2 \"update db cfg for sample using BLK_LOG_DSK_FUL YES NUM_LOG_SPAN 8\"",
+            "db2 \"update db cfg for sample using BLK_LOG_DSK_FUL NO NUM_LOG_SPAN 0\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d12",
+      "tabTitle": "12: Backup & Restore",
+      "title": "Lab 12: Backup and restore",
+      "description": "<code>BACKUP DATABASE</code> copies a database (or single table spaces) into an image file. With <strong>archive logging</strong> the backup can be <strong>online</strong> (users keep working); <code>INCLUDE LOGS</code> puts the log files needed for consistency into the image. <strong>Incremental</strong> and <strong>delta</strong> backups need <code>TRACKMOD</code>. Images are checked with <code>db2ckbkp</code> and every operation is recorded in the <strong>recovery history file</strong>. Lab 11 must be done first (archive logging).",
+      "steps": [
+        {
+          "title": "Step 1 • Online backup",
+          "tag": "BACKUP ... ONLINE",
+          "explanation": "Online backup works because everything that changes during the backup is in the log. <code>COMPRESS</code> makes the image smaller, <code>INCLUDE LOGS</code> includes the logs required to restore to a consistent state without the archive. <code>UTIL_IMPACT_PRIORITY</code> throttles the backup so that users hardly notice it.",
+          "commands": [
+            "db2 connect to sample",
+            "time db2 \"backup database sample online to /database/backup compress include logs\"; db2 connect to sample >/dev/null",
+            "ls -lh /database/backup"
+          ]
+        },
+        {
+          "title": "Step 2 • Inspect the image",
+          "tag": "db2ckbkp",
+          "explanation": "<code>db2ckbkp -H</code> reads the header of a backup image (database, time, type, log range, compression); without <code>-H</code> it verifies every page. Run it before you rely on a backup. Image names contain the timestamp, which is the key for the restore.",
+          "commands": [
+            "ls -t /database/backup/SAMPLE.0.* | head -3",
+            "db2ckbkp -H $(ls -t /database/backup/SAMPLE.0.*.001 | head -1) | grep -E 'Backup Mode|Compression|Backup Type|Database Name|Includes Logs|Number of Tablespaces|First Active|Last Active|Timestamp|Buffer Size' | head -14",
+            "db2ckbkp $(ls -t /database/backup/SAMPLE.0.*.001 | head -1) | tail -6"
+          ]
+        },
+        {
+          "title": "Step 3 • Recovery history file",
+          "tag": "LIST HISTORY",
+          "explanation": "Every backup, restore, load, table space change and log archive is recorded in the history file. Operation codes: <code>B</code> backup, <code>R</code> restore, <code>F</code> roll-forward, <code>X</code> archive log, <code>Q</code> quiesce. <code>PRUNE HISTORY</code> and <code>REC_HIS_RETENTN</code> (days) keep it from growing; <code>SYSIBMADM.DB_HISTORY</code> is the SQL view.",
+          "commands": [
+            "db2 list history backup all for sample | grep -E 'Op|Obj|Timestamp|Sequence|Location' | head -14",
+            "db2 \"select varchar(operation,2) op, varchar(operationtype,2) typ, varchar(start_time,14) started, varchar(location,60) location from sysibmadm.db_history where operation = 'B' order by start_time desc fetch first 3 rows only\"",
+            "db2 get db cfg for sample | grep -E 'REC_HIS_RETENTN|NUM_DB_BACKUPS|AUTO_DEL_REC_OBJ'"
+          ]
+        },
+        {
+          "title": "Step 4 • Enable incremental backups",
+          "tag": "TRACKMOD",
+          "explanation": "<code>TRACKMOD YES</code> makes Db2 track which pages changed since the last backup. After switching it on, a <strong>full</strong> backup is needed as the baseline. <code>INCREMENTAL</code> saves everything since the last <em>full</em>, <code>INCREMENTAL DELTA</code> everything since the last backup of any kind. We change some data in between so that the images differ in size.",
+          "commands": [
+            "db2 terminate; db2 \"update db cfg for sample using TRACKMOD YES\"",
+            "db2 connect to sample >/dev/null; db2 \"backup database sample online to /database/backup compress include logs\"; db2 connect to sample >/dev/null",
+            "db2 \"set current schema = lab\"",
+            "db2 \"update big set status = 'NEW' where id <= 10000\"",
+            "db2 \"backup database sample online incremental delta to /database/backup compress include logs\"; db2 connect to sample >/dev/null",
+            "ls -lh /database/backup"
+          ]
+        },
+        {
+          "title": "Step 5 • Table space backup",
+          "tag": "BACKUP ... TABLESPACE",
+          "explanation": "Large databases back up table spaces separately and restore only the broken one. Needs archive logging; the restore has to be followed by a roll-forward. The history marks the image as type <em>table space</em>.",
+          "commands": [
+            "db2 \"backup database sample tablespace (tslab) online to /database/backup compress include logs\"; db2 connect to sample >/dev/null",
+            "db2 list history backup since $(date +%Y%m%d) for sample | grep -E 'Contains|Comment|Op' | head -8"
+          ]
+        },
+        {
+          "title": "Step 6 • Throttle a backup",
+          "tag": "UTIL_IMPACT_LIM",
+          "explanation": "Utilities can be limited: <code>UTIL_IMPACT_LIM</code> (instance parameter, percent of workload impact) combined with <code>UTIL_IMPACT_PRIORITY</code> in the command. <code>LIST UTILITIES SHOW DETAIL</code> shows the progress while it runs. We start the throttled backup in the background and watch it.",
+          "commands": [
+            "db2 update dbm cfg using UTIL_IMPACT_LIM 50",
+            "(db2 \"backup database sample online to /database/backup util_impact_priority 20 compress\" > /tmp/bk.out 2>&1 &) ; sleep 5; db2 list utilities show detail | grep -E 'Type|Description|Progress|Priority|Percent' | head",
+            "sleep 20; cat /tmp/bk.out; db2 update dbm cfg using UTIL_IMPACT_LIM 10"
+          ]
+        },
+        {
+          "title": "Step 7 • A disaster",
+          "tag": "DROP TABLE",
+          "explanation": "A table is dropped by mistake. We note the time first: the next lab restores the state just before it. Step 8 here restores the <em>whole database from a full backup</em>.",
+          "commands": [
+            "db2 \"set current schema = lab\"",
+            "db2 \"create table important as (select empno, lastname, salary from db2inst1.employee) with data in tslab\"",
+            "db2 \"select count(*) as rows_before from important\"",
+            "db2 \"drop table important\"",
+            "db2 \"select count(*) from important\""
+          ]
+        },
+        {
+          "title": "Step 8 • Restore the whole database",
+          "tag": "RESTORE DATABASE",
+          "explanation": "A restore overwrites the database, so nobody may be connected. From an <em>online</em> backup the database is then in <em>roll-forward pending</em> state and must be rolled forward <code>TO END OF BACKUP</code> (using the logs included in the image). <code>REPLACE EXISTING</code> avoids the confirmation. The timestamp is taken from the newest <strong>full</strong> online image (the first image of Step 1, third from the top).",
+          "commands": [
+            "db2 terminate; db2 \"force application all\"",
+            "ls -t /database/backup/SAMPLE.0.*.001",
+            "TS=$(ls -tr /database/backup/SAMPLE.0.*.001 | sed -n 2p | sed 's/.*DBPART000\\.\\([0-9]*\\)\\.001/\\1/'); echo full backup: $TS; db2 \"restore database sample from /database/backup taken at $TS replace existing without prompting\"",
+            "db2 \"rollforward database sample to end of backup and stop\""
+          ]
+        },
+        {
+          "title": "Step 9 • Verify",
+          "tag": "after restore",
+          "explanation": "The database is back and consistent. <code>LAB.BIG</code> is there (it existed when the backup was taken); <code>LAB.IMPORTANT</code> was created after the backup, so it does not exist. Lab 13 shows how to restore to a chosen moment <em>in between</em>.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"select count(*) from lab.big\"",
+            "db2 \"select count(*) from syscat.tables where tabschema = 'LAB' and tabname = 'IMPORTANT'\"",
+            "db2 list history rollforward all for sample | grep -E 'Op|Timestamp' | head -4",
+            "db2 get db cfg for sample | grep -E 'Rollforward|Backup pending|consistent'"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d13",
+      "tabTitle": "13: Point-in-time Recovery",
+      "title": "Lab 13: Point-in-time recovery (PITR) and dropped table recovery",
+      "description": "<strong>Roll-forward recovery</strong> = restore a backup, then replay the archived logs up to a chosen moment: <code>ROLLFORWARD DATABASE ... TO &lt;timestamp&gt;</code> (or <code>END OF LOGS</code>). The requirement: <strong>archive logging and an unbroken chain of log files</strong>. We drop an important table and bring it back without losing anything committed before the accident, then we recover <em>only the table</em> with the <strong>dropped table recovery</strong> feature.",
+      "steps": [
+        {
+          "title": "Step 1 • Baseline: a fresh online backup",
+          "tag": "BACKUP",
+          "explanation": "A fresh full backup is the baseline of the story. Then the table <code>LAB.IMPORTANT</code> is created with data.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"set current schema = lab\"",
+            "db2 \"backup database sample online to /database/backup compress include logs\"; db2 connect to sample >/dev/null",
+            "db2 \"create table lab.important (empno char(6) not null primary key, lastname varchar(15), salary decimal(9,2)) in tslab\"",
+            "db2 \"insert into lab.important select empno, lastname, salary from db2inst1.employee\"",
+            "db2 \"select count(*) from lab.important\""
+          ]
+        },
+        {
+          "title": "Step 2 • Work continues; note the time",
+          "tag": "current timestamp",
+          "explanation": "More committed work after the backup. In real life you read the time of the accident from an application log or ask <em>when did it happen?</em>; we save the server time in a file. The timestamp format for the roll-forward is <code>YYYY-MM-DD-HH.MM.SS</code>. Db2 reports the time in <strong>UTC</strong> by default (<code>USING LOCAL TIME</code> uses the server's time zone).",
+          "commands": [
+            "db2 \"insert into lab.important values ('900001', 'LATE1', 1000), ('900002', 'LATE2', 2000)\"",
+            "db2 terminate; db2 \"archive log for database sample\"; db2 connect to sample >/dev/null",
+            "sleep 3; db2 -x \"values replace(replace(char(current timestamp - current timezone), ' ', '-'), ':', '.')\" | tr -d ' ' | cut -c1-19 > /tmp/pitr_time.txt; cat /tmp/pitr_time.txt",
+            "sleep 3; db2 -x \"values current timestamp - current timezone\""
+          ]
+        },
+        {
+          "title": "Step 3 • The accident",
+          "tag": "DROP TABLE",
+          "explanation": "The drop is committed. After it somebody inserts another row into a different table, which proves in step 7 that the roll-forward stops at the right moment.",
+          "commands": [
+            "db2 \"drop table lab.important\"",
+            "db2 \"create table lab.after_accident (x integer) in tslab\"",
+            "db2 terminate; db2 \"archive log for database sample\"; db2 connect to sample >/dev/null",
+            "db2 \"select count(*) from lab.important\""
+          ]
+        },
+        {
+          "title": "Step 4 • Restore the backup",
+          "tag": "RESTORE",
+          "explanation": "Restore the newest <strong>full</strong> image: it is the one taken in step 1, the most recent <code>.001</code> file.",
+          "commands": [
+            "db2 terminate; db2 \"force application all\"",
+            "TS=$(ls -t /database/backup/SAMPLE.0.*.001 | head -1 | sed 's/.*DBPART000\\.\\([0-9]*\\)\\.001/\\1/'); echo $TS; db2 \"restore database sample from /database/backup taken at $TS replace existing without prompting\""
+          ]
+        },
+        {
+          "title": "Step 5 • Roll forward to the moment before the accident",
+          "tag": "ROLLFORWARD TO",
+          "explanation": "The timestamp is the moment we noted; <code>AND STOP</code> ends the recovery and opens the database. Everything after this moment - the drop <em>and</em> the table <code>AFTER_ACCIDENT</code> - is not replayed. <code>ROLLFORWARD ... QUERY STATUS</code> shows how far the replay went.",
+          "commands": [
+            "PT=$(cat /tmp/pitr_time.txt); echo roll forward to $PT UTC",
+            "db2 \"rollforward database sample to $(cat /tmp/pitr_time.txt)\"",
+            "db2 \"rollforward database sample query status\"",
+            "db2 \"rollforward database sample stop\""
+          ]
+        },
+        {
+          "title": "Step 6 • The table is back",
+          "tag": "result",
+          "explanation": "<code>LAB.IMPORTANT</code> exists again with all rows, including the two late ones, and <code>AFTER_ACCIDENT</code> is gone: the database is exactly in the state of the chosen moment.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"select count(*) as important_rows from lab.important\"",
+            "db2 \"select count(*) as after_accident_exists from syscat.tables where tabschema = 'LAB' and tabname = 'AFTER_ACCIDENT'\"",
+            "db2 list history rollforward all for sample | grep -E 'Op|Timestamp|Comment' | head -6"
+          ]
+        },
+        {
+          "title": "Step 7 • New log chain: backup again",
+          "tag": "new log chain",
+          "explanation": "After point-in-time recovery the database starts a <strong>new log chain</strong> (the log files after the recovery point must not be reused). Always take a fresh backup right away; the next backup also becomes the baseline of the following story.",
+          "commands": [
+            "db2 \"backup database sample online to /database/backup compress include logs\"; db2 connect to sample >/dev/null",
+            "ls -lh /database/archive/db2inst1/SAMPLE/NODE0000/LOGSTREAM0000/ | head"
+          ]
+        },
+        {
+          "title": "Step 8 • Dropped table recovery: prepare and drop a table",
+          "tag": "DROPPED TABLE RECOVERY",
+          "explanation": "A <em>restore of the whole database</em> to undo one dropped table is a sledgehammer. <strong>Dropped table recovery</strong> restores only the table space from a backup and rolls the logs forward, and the data of the dropped table is <em>exported to a file</em> while the rest of the database stays as it is. It must be enabled per table space (<code>DROP_RECOVERY</code> = <code>Y</code>, the default for regular table spaces). We create a small table, take a <strong>table space backup</strong>, drop the table and archive the log.",
+          "commands": [
+            "db2 \"select varchar(tbspace,15) tbspace, drop_recovery from syscat.tablespaces where tbspace in ('TSLAB','USERSPACE1')\"",
+            "db2 \"alter tablespace tslab dropped table recovery on\"",
+            "db2 \"create table lab.scratch (a int, b varchar(10)) in tslab\"",
+            "db2 \"insert into lab.scratch values (1,'one'),(2,'two'),(3,'three')\"",
+            "db2 \"backup database sample tablespace (tslab) online to /database/backup compress include logs\"; db2 connect to sample >/dev/null",
+            "db2 \"drop table lab.scratch\"",
+            "db2 terminate; db2 \"archive log for database sample\""
+          ]
+        },
+        {
+          "title": "Step 9 • Dropped table recovery: restore and export",
+          "tag": "RECOVER DROPPED TABLE",
+          "explanation": "The history file keeps the <strong>dropped table ID</strong> (the long hexadecimal value) and the <code>DDL</code> of the table. Then: (1) restore the table space from the backup, (2) roll forward to the end of the logs with <code>RECOVER DROPPED TABLE id TO directory</code> - the data of the dropped table is written to <code>directory/NODE0000/data</code> as a delimited file, (3) re-create the table with the DDL and <code>IMPORT</code> the file. The table space is offline during the restore.",
+          "commands": [
+            "db2 list history dropped table all for sample | grep -E 'DDL|^ +D +T' | tail -2 | cut -c1-150",
+            "ID=$(db2 list history dropped table all for sample | grep -E '^ +D +T' | tail -1 | awk '{print $4}'); echo $ID > /tmp/dropped_id.txt; echo dropped table id: $ID",
+            "BK=$(ls -t /database/backup/SAMPLE.3.*.001 | head -1 | sed 's/.*DBPART000\\.\\([0-9]*\\)\\.001/\\1/'); echo table space backup: $BK; db2 terminate; db2 \"force application all\"; db2 \"restore database sample tablespace (tslab) from /database/backup taken at $BK without prompting\"",
+            "mkdir -p /database/backup/dropped; db2 \"rollforward database sample to end of logs and stop tablespace (tslab) recover dropped table $(cat /tmp/dropped_id.txt) to /database/backup/dropped\" | tail -4",
+            "cat /database/backup/dropped/NODE0000/data"
+          ]
+        },
+        {
+          "title": "Step 10 • Re-create the table and load the exported data",
+          "tag": "IMPORT",
+          "explanation": "The exported file is plain delimited text. Re-create the table with the <code>DDL</code> from the history and read the file back with <code>IMPORT</code>. The data is back, and nothing else in the database was touched.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"create table lab.scratch (a int, b varchar(10)) in tslab\"",
+            "db2 \"import from /database/backup/dropped/NODE0000/data of del insert into lab.scratch\" | tail -6",
+            "db2 \"select * from lab.scratch\"",
+            "db2 \"drop table lab.scratch\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d14",
+      "tabTitle": "14: Security",
+      "title": "Lab 14: Authentication, authorities, privileges, roles and row/column protection",
+      "description": "Db2 does <strong>not store passwords</strong>: it asks the operating system (or LDAP / Kerberos / LDAP plug-ins). Authorisation is stored in the database: <strong>authorities</strong> (<code>SYSADM</code> at instance, <code>DBADM</code>, <code>SECADM</code>, <code>DATAACCESS</code>, <code>ACCESSCTRL</code> in the database), <strong>privileges</strong> on objects, <strong>roles</strong> and <strong>RCAC</strong> (row permissions and column masks). The container has two OS users <code>alice</code> and <code>bob</code> (password = <code>DB_PASSWORD</code>, default <code>db2lab123</code>).",
+      "steps": [
+        {
+          "title": "Step 1 • Who is who? Authentication settings",
+          "tag": "AUTHENTICATION",
+          "explanation": "<code>AUTHENTICATION SERVER</code> means: user and password are verified by the operating system of the server. <code>SYSADM_GROUP</code> is the OS group whose members are <code>SYSADM</code>. <code>SRVCON_AUTH</code> overrides the type for incoming connections. <code>TRUST_ALLCLNTS</code> and <code>TRUST_CLNTAUTH</code> tell where authentication of remote clients happens.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 get dbm cfg | grep -E 'AUTHENTICATION|SRVCON_AUTH|SYSADM_GROUP|SYSCTRL_GROUP|SYSMAINT_GROUP|SYSMON_GROUP|TRUST_|CLNT_PW_PLUGIN|GROUP_PLUGIN'",
+            "id db2inst1; id alice; id bob"
+          ]
+        },
+        {
+          "title": "Step 2 • Authorities of the database",
+          "tag": "SYSCAT.DBAUTH",
+          "explanation": "The authorities of a database are in <code>SYSCAT.DBAUTH</code>: the creator of a database holds <code>DBADM</code> and <code>SECADM</code>, as well as the grant privileges. The table function <code>AUTH_LIST_AUTHORITIES_FOR_AUTHID</code> (here for <code>PUBLIC</code>) lists the authorities a user or group holds, whatever the way they were granted. <code>PUBLIC</code> gets <code>CONNECT</code>, <code>CREATETAB</code> and <code>IMPLICIT_SCHEMA</code> on a new database (<code>RESTRICTIVE</code> at CREATE DATABASE would turn this off). The rows of <code>ALICE</code> and <code>BOB</code> may show an explicit <code>CONNECT</code> if an earlier lab (Lab 10) granted it.",
+          "commands": [
+            "db2 \"select varchar(grantee,12) grantee, granteetype gt, dbadmauth dba, securityadmauth sec, dataaccessauth dat, accessctrlauth acc, connectauth con, createtabauth ctab, implschemaauth impl from syscat.dbauth\"",
+            "db2 \"select varchar(authority,20) authority, d_user, d_group, d_public from table(sysproc.auth_list_authorities_for_authid('PUBLIC','G')) where d_public = 'Y'\""
+          ]
+        },
+        {
+          "title": "Step 3 • A user without any rights",
+          "tag": "SQL30082N",
+          "explanation": "<code>alice</code> exists in the operating system but has no explicit rights in <code>SAMPLE</code>. She can still connect, because <code>PUBLIC</code> holds <code>CONNECT</code> (step 2): <code>current user</code> shows <code>ALICE</code>. A wrong password is refused by the operating system before Db2 looks at any privilege: <code>SQL30082N</code> reason 24. The refusal for a missing <code>CONNECT</code> (<code>SQL1060N</code>) comes in the next step, after <code>PUBLIC</code> is taken away.",
+          "commands": [
+            "db2 connect reset",
+            "db2 connect to sample user alice using db2lab123",
+            "db2 \"values current user\"",
+            "db2 connect reset",
+            "db2 connect to sample user alice using wrongpassword"
+          ]
+        },
+        {
+          "title": "Step 4 • Revoke PUBLIC and grant connect individually",
+          "tag": "REVOKE FROM PUBLIC",
+          "explanation": "Secure practice: take the default rights from <code>PUBLIC</code> and grant to named users or roles only. Then alice is refused with <code>SQL1060N</code>; the DBA grants <code>CONNECT</code> and a table privilege. Alice can read one table but sees nothing else (<code>SQL0551N</code>). The error of the <code>UPDATE</code> is wrapped in <code>DB21034E</code>, because the CLP first tried to read the line as a CLP command.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"revoke connect, createtab, implicit_schema on database from public\"",
+            "db2 connect reset; db2 connect to sample user alice using db2lab123",
+            "db2 connect to sample",
+            "db2 \"grant connect on database to user alice\"",
+            "db2 \"grant select on table db2inst1.department to user alice\"",
+            "db2 connect reset; db2 connect to sample user alice using db2lab123",
+            "db2 \"select count(*) from db2inst1.department\"",
+            "db2 \"select count(*) from db2inst1.employee\"",
+            "db2 \"update db2inst1.department set location = 'X'\"",
+            "db2 connect reset"
+          ]
+        },
+        {
+          "title": "Step 5 • Roles",
+          "tag": "CREATE ROLE",
+          "explanation": "A <strong>role</strong> bundles privileges; users get the role. Changing the role changes it for all users at once - this is best practice. A role can have another role as a member. <code>SYSCAT.ROLEAUTH</code> lists the grants.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"create role hr_read\"",
+            "db2 \"grant select on table db2inst1.employee to role hr_read\"",
+            "db2 \"grant select on table db2inst1.department to role hr_read\"",
+            "db2 \"grant role hr_read to user alice\"",
+            "db2 \"select varchar(grantee,10) grantee, varchar(rolename,12) role from syscat.roleauth where rolename not like 'SYS%'\"",
+            "db2 connect reset; db2 connect to sample user alice using db2lab123",
+            "db2 \"select count(*) from db2inst1.employee\"",
+            "db2 connect reset"
+          ]
+        },
+        {
+          "title": "Step 6 • Views as a security layer",
+          "tag": "GRANT on VIEW",
+          "explanation": "Instead of the table, give access to a <strong>view</strong> that hides columns and rows: bob sees only the department D11 and no salaries. The view's owner needs the privilege on the base table; bob does not.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"create view lab.v_d11 as select empno, firstnme, lastname, workdept, job from db2inst1.employee where workdept = 'D11'\"",
+            "db2 \"grant connect on database to user bob\"",
+            "db2 \"grant select on table lab.v_d11 to user bob\"",
+            "db2 connect reset; db2 connect to sample user bob using db2lab123",
+            "db2 \"select count(*) from lab.v_d11\"",
+            "db2 \"select salary from db2inst1.employee\"",
+            "db2 connect reset"
+          ]
+        },
+        {
+          "title": "Step 7 • Row permission and column mask (RCAC)",
+          "tag": "CREATE PERMISSION / MASK",
+          "explanation": "<strong>Row and column access control</strong> works for every access path: even a user with <code>SELECT</code> on the table only gets the allowed rows, and salaries are masked. It needs <code>SECADM</code>; the creator of the database already has it. The rules apply to everybody except the members of the role <code>HR_ADMIN</code>.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"create role hr_admin\"",
+            "db2 \"grant select on table db2inst1.employee to user bob\"",
+            "db2 \"create permission db2inst1.perm_dept on db2inst1.employee for rows where verify_role_for_user(session_user, 'HR_ADMIN') = 1 or workdept = 'D11' enforced for all access enable\"",
+            "db2 \"create mask db2inst1.mask_salary on db2inst1.employee for column salary return case when verify_role_for_user(session_user, 'HR_ADMIN') = 1 then salary else 0 end enable\"",
+            "db2 \"alter table db2inst1.employee activate row access control activate column access control\"",
+            "db2 \"select count(*) as owner_sees from db2inst1.employee\""
+          ]
+        },
+        {
+          "title": "Step 8 • What bob sees now, and the role HR_ADMIN",
+          "tag": "RCAC in action",
+          "explanation": "<code>bob</code> has <code>SELECT</code> on the whole table but gets only the rows of department D11 with a salary of 0. The owner <code>db2inst1</code> is not in <code>HR_ADMIN</code>, so he is restricted as well - even <code>DBADM</code> and <code>DATAACCESS</code> do not bypass RCAC - and an authorisation ID cannot grant a role to itself (<code>SQL0554N</code>). Granting <code>HR_ADMIN</code> to <code>alice</code> (who can read the table through the role <code>HR_READ</code>) lifts the restrictions for her: all rows, real salaries.",
+          "commands": [
+            "db2 connect reset; db2 connect to sample user bob using db2lab123",
+            "db2 \"select empno, lastname, workdept, salary from db2inst1.employee fetch first 4 rows only\"",
+            "db2 \"select count(*) as bob_sees from db2inst1.employee\"",
+            "db2 connect reset",
+            "db2 connect to sample",
+            "db2 \"grant role hr_admin to user alice\"",
+            "db2 connect reset; db2 connect to sample user alice using db2lab123",
+            "db2 \"select count(*) as alice_in_hr_admin_sees from db2inst1.employee\"",
+            "db2 \"select empno, lastname, workdept, salary from db2inst1.employee fetch first 2 rows only\"",
+            "db2 connect reset"
+          ]
+        },
+        {
+          "title": "Step 9 • Undo and audit who has what",
+          "tag": "REVOKE",
+          "explanation": "Take the protections down again so that later labs see all data, and restore the defaults: dropping a role also removes everything granted to it, the explicit <code>CONNECT</code> grants are revoked and <code>PUBLIC</code> gets its rights back. <code>SYSCAT.DBAUTH</code>, <code>SYSCAT.TABAUTH</code> and <code>SYSCAT.ROLEAUTH</code> are the places to audit grants; after the clean-up nothing is left for alice and bob. (Real auditing is done with the <code>db2audit</code> tool and audit policies - Lab 17.)",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"alter table db2inst1.employee deactivate row access control deactivate column access control\"",
+            "db2 \"drop permission db2inst1.perm_dept\"",
+            "db2 \"drop mask db2inst1.mask_salary\"",
+            "db2 \"revoke role hr_admin from user alice\"; db2 \"drop role hr_admin\"",
+            "db2 \"revoke select on table db2inst1.employee from user bob\"",
+            "db2 \"drop role hr_read\"; db2 \"drop view lab.v_d11\"",
+            "db2 \"revoke select on table db2inst1.department from user alice\"",
+            "db2 \"revoke connect on database from user alice\"; db2 \"revoke connect on database from user bob\"",
+            "db2 \"grant connect, createtab, implicit_schema on database to public\"",
+            "db2 \"select varchar(grantee,10) grantee, varchar(tabname,18) tabname, selectauth from syscat.tabauth where grantee in ('ALICE','BOB')\"",
+            "db2 \"select varchar(grantee,10) grantee, varchar(rolename,12) role from syscat.roleauth where grantee in ('ALICE','BOB')\"",
+            "db2 \"select varchar(grantee,10) grantee, granteetype gt, connectauth con, createtabauth ctab, implschemaauth impl from syscat.dbauth\"",
+            "db2 connect reset"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d15",
+      "tabTitle": "15: Monitoring",
+      "title": "Lab 15: Monitoring - what is the database doing right now",
+      "description": "Db2 monitoring is SQL: the <strong>MON_GET_*</strong> table functions read counters kept in memory at almost no cost (the old snapshot commands are deprecated). The argument <code>-2</code> means 'all members', <code>NULL</code> 'all objects'. The counters are <em>cumulative since the database was activated</em>, so the DBA takes two readings and subtracts them, or looks at ratios. We use the data of the earlier labs (<code>LAB.BIG</code>, <code>SAMPLE</code>).",
+      "steps": [
+        {
+          "title": "Step 1 • The server in one glance",
+          "tag": "ENV_GET_SYSTEM_RESOURCES",
+          "explanation": "<code>ENV_GET_SYSTEM_RESOURCES</code> returns CPU count, memory and load of the host, <code>ENV_GET_INSTANCE_INFO</code> (SYSIBMADM) the instance, <code>MON_GET_DATABASE</code> the very top of the counters of this database: connections, commits, rollbacks, lock waits, deadlocks.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"select cpu_total, memory_total, memory_free from table(sysproc.env_get_system_resources())\"",
+            "db2 \"select total_cons, appls_cur_cons, total_app_commits, total_app_rollbacks, deadlocks, lock_timeouts from table(mon_get_database(-2))\"",
+            "db2 \"select db_status, varchar(db_name,10) db, last_backup from sysibmadm.snapdb\""
+          ]
+        },
+        {
+          "title": "Step 2 • Buffer pool hit ratio",
+          "tag": "MON_GET_BUFFERPOOL",
+          "explanation": "Every page read is first looked up in the buffer pool (<em>logical read</em>); only on a miss does Db2 go to disk (<em>physical read</em>). The <strong>hit ratio</strong> = 1 - physical/logical should be above 90 % for data and above 95 % for indexes on an OLTP system. A low ratio is the number one reason to enlarge the buffer pool (<code>ALTER BUFFERPOOL</code>), or to give an index.",
+          "commands": [
+            "db2 \"select varchar(bp_name,16) bufferpool, pool_data_l_reads dl, pool_data_p_reads dp, decimal(case when pool_data_l_reads = 0 then 100 else 100 * (1 - float(pool_data_p_reads) / pool_data_l_reads) end, 5, 1) data_hit_pct, decimal(case when pool_index_l_reads = 0 then 100 else 100 * (1 - float(pool_index_p_reads) / pool_index_l_reads) end, 5, 1) index_hit_pct from table(mon_get_bufferpool(null, -2)) order by 1\""
+          ]
+        },
+        {
+          "title": "Step 3 • Which tables are busy?",
+          "tag": "MON_GET_TABLE",
+          "explanation": "<code>MON_GET_TABLE</code> counts rows read, inserted, updated and deleted per table. <code>ROWS_READ</code> much larger than <code>ROWS_RETURNED</code> (see the next step) shows scans that should use an index. Generate some activity first: the first query has no index on <code>STATUS</code> and scans the whole table (<code>TABLE_SCANS</code>), the second reads a few rows through the index <code>IX_BIG_CUST</code>. (A plain <code>count(*)</code> would be answered from an index and not touch the table at all.)",
+          "commands": [
+            "db2 \"select sum(amount) from lab.big where status = 'NEW'\"",
+            "db2 \"select max(amount) from lab.big where customer_id = 77\"",
+            "db2 \"select varchar(tabschema,8) schema, varchar(tabname,12) tabname, table_scans, rows_read, rows_inserted, rows_updated, rows_deleted from table(mon_get_table('LAB', null, -2)) order by rows_read desc fetch first 5 rows only\""
+          ]
+        },
+        {
+          "title": "Step 4 • The most expensive statements",
+          "tag": "MON_GET_PKG_CACHE_STMT",
+          "explanation": "Db2 keeps every executed dynamic SQL statement with its totals in the <strong>package cache</strong>. Sorting it by <code>TOTAL_ACT_TIME</code> (milliseconds) finds the statements worth tuning. <code>ROWS_READ</code> against <code>ROWS_RETURNED</code> is the key ratio: millions read for a handful returned means a missing index (Lab 9).",
+          "commands": [
+            "db2 \"select num_executions execs, total_act_time ms, rows_read, rows_returned, substr(stmt_text, 1, 70) stmt from table(mon_get_pkg_cache_stmt(null, null, null, -2)) where stmt_text not like '%mon_get%' order by total_act_time desc fetch first 5 rows only\""
+          ]
+        },
+        {
+          "title": "Step 5 • Create a lock wait on purpose",
+          "tag": "lock holder in the background",
+          "explanation": "The next two commands start two background sessions in the same terminal: the first updates one row (the first row of <code>LAB.BIG</code>, found with <code>min(id)</code>) and keeps the transaction open for 40 seconds (it holds an X lock), the second wants the same row and has to wait, because <code>LOCKTIMEOUT</code> is <code>-1</code> (wait forever). Their output goes to <code>/tmp/holder.out</code> and <code>/tmp/waiter.out</code>. Do the next step immediately.",
+          "commands": [
+            "(db2 connect to sample; db2 +c \"update lab.big set note = 'locked' where id = (select min(id) from lab.big)\"; sleep 40; db2 rollback; db2 connect reset) > /tmp/holder.out 2>&1 &",
+            "sleep 3; (db2 connect to sample; db2 \"update lab.big set note = 'waiting' where id = (select min(id) from lab.big)\"; db2 connect reset) > /tmp/waiter.out 2>&1 &",
+            "sleep 5; echo started"
+          ]
+        },
+        {
+          "title": "Step 6 • Who waits for whom?",
+          "tag": "MON_LOCKWAITS",
+          "explanation": "<code>SYSIBMADM.MON_LOCKWAITS</code> shows the <strong>requester</strong> and the <strong>holder</strong> of every current lock wait, with the SQL of both and how long the wait lasts. <code>db2pd -db sample -wlocks</code> shows the same from memory, and works when the database is so locked that SQL does not run. The cure is to end the holder (<code>FORCE APPLICATION</code>) or to wait for its commit.",
+          "commands": [
+            "db2 \"select varchar(hld_application_name,12) holder, hld_application_handle hld_h, varchar(req_application_name,12) requester, req_application_handle req_h, lock_wait_elapsed_time secs, varchar(lock_object_type,10) objtype, varchar(lock_mode,4) hld_mode, varchar(lock_mode_requested,4) req_mode from sysibmadm.mon_lockwaits\"",
+            "db2pd -db sample -wlocks | head -14",
+            "db2 \"select substr(stmt_text, 1, 80) holder_or_waiter from table(mon_get_activity(null, -2)) where stmt_text is not null fetch first 3 rows only\""
+          ]
+        },
+        {
+          "title": "Step 7 • Resolve and check the result",
+          "tag": "FORCE APPLICATION",
+          "explanation": "The holder is forced (its transaction rolls back); the waiter gets the lock immediately and finishes. If you wait for 40 seconds the holder rolls back itself; <code>FORCE APPLICATION</code> is the quick way. The counter <code>LOCK_WAIT_TIME</code> of the database now shows what the waiter lost.",
+          "commands": [
+            "db2 -x \"select hld_application_handle from sysibmadm.mon_lockwaits fetch first 1 row only\" > /tmp/holder.h; H=$(tr -d ' ' < /tmp/holder.h); echo holder=$H; [ -n \"$H\" ] && db2 \"force application ($H)\"",
+            "sleep 4; cat /tmp/waiter.out | grep -E 'DB20000I|SQL'",
+            "db2 \"select lock_waits, lock_wait_time, lock_timeouts, deadlocks from table(mon_get_database(-2))\""
+          ]
+        },
+        {
+          "title": "Step 8 • Memory: db2pd",
+          "tag": "db2pd",
+          "explanation": "<code>db2pd</code> reads the instance memory directly without taking any latch or lock; it is the tool for a hung instance. <code>-memsets</code> lists the memory sets of the instance, <code>-dbptnmem</code> the memory limit of the instance and the current and peak usage. The memory tracker <code>db2mtrk</code> (instance, database, application and shared sort memory in one list) is not part of this container image; on a full installation it is the next tool to try. The <code>db2top</code> utility is the interactive 'top for Db2'; start it in a terminal with <code>db2top -d sample</code> (key <code>q</code> exits).",
+          "commands": [
+            "db2pd -db sample -bufferpools | head -14",
+            "db2pd -inst -memsets | head -20",
+            "db2pd -dbptnmem | head -14",
+            "db2pd -db sample -tcbstats | head -12"
+          ]
+        },
+        {
+          "title": "Step 9 • The operating system",
+          "tag": "top / vmstat / netstat",
+          "explanation": "Db2 is a Linux process: when the database is slow, the operating system tells whether CPU, memory (swap) or I/O wait is the bottleneck. Use <code>top</code> in batch mode and <code>vmstat</code> (columns <code>r</code> run queue, <code>si/so</code> swap, <code>wa</code> I/O wait). <code>netstat -tn</code> lists the TCP connections (<code>ss</code> does not work in the container). In the container there is no <code>iostat</code>/<code>sar</code>; on a real server add them (package <code>sysstat</code>).",
+          "commands": [
+            "top -b -n 1 | head -14",
+            "vmstat 1 4",
+            "netstat -tn | head -5"
+          ]
+        },
+        {
+          "title": "Step 10 • A one-page report: MONREPORT",
+          "tag": "MONREPORT.DBSUMMARY",
+          "explanation": "<code>CALL MONREPORT.DBSUMMARY(seconds)</code> takes two readings of the counters, waits the given time and prints a readable report: throughput, wait times, buffer pool, I/O, locking, sorts and log activity. Run it while something happens; here it only measures an idle system for 10 seconds. Also try <code>MONREPORT.CURRENTSQL</code>, <code>MONREPORT.CURRENTAPPS</code> and <code>MONREPORT.PKGCACHE</code>.",
+          "commands": [
+            "db2 \"call monreport.dbsummary(10)\" | head -60",
+            "db2 \"call monreport.currentapps\" | head -20"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d16",
+      "tabTitle": "16: Diagnostics",
+      "title": "Lab 16: Diagnostics - db2diag.log, error codes, dumps and support data",
+      "description": "When something goes wrong, the DBA does three things: reads the <strong>diagnostic log</strong> (<code>db2diag.log</code>), looks up the <strong>error code</strong> and collects <strong>data for support</strong> (<code>db2support</code>, FODC). All diagnostic files are written into one directory, <code>DIAGPATH</code> (the instance's <code>sqllib/db2dump</code>).",
+      "steps": [
+        {
+          "title": "Step 1 • Where are the diagnostic files?",
+          "tag": "DIAGPATH / DIAGLEVEL",
+          "explanation": "<code>DIAGLEVEL</code> (0-4, default 3) sets how much goes to <code>db2diag.log</code>: 3 = errors and warnings, 4 = also informational messages (use it only for a short time). <code>DIAGSIZE</code> limits the size of the rotating logs (0 = one growing file). The administration notification log (<code>NOTIFYLEVEL</code>, file <code>db2inst1.nfy</code>) is written for the DBA in short, readable sentences. <code>DIAGPATH</code> ends with <code>$m</code>: every member writes into its own sub-directory (<code>DIAG0000</code>) - this is where <code>db2diag.log</code> and <code>db2inst1.nfy</code> are. The <code>*.events.bin</code> files, hidden by <code>grep -v</code>, are binary event buffers.",
+          "commands": [
+            "db2 get dbm cfg | grep -E 'DIAGPATH|DIAGLEVEL|DIAGSIZE|NOTIFYLEVEL'",
+            "ls -lh ~/sqllib/db2dump/DIAG0000 | grep -v events.bin | head -12"
+          ]
+        },
+        {
+          "title": "Step 2 • Read db2diag.log with db2diag",
+          "tag": "db2diag -l / -H",
+          "explanation": "A record has a timestamp, the process and thread (<code>PID</code>, <code>TID</code>), the instance and database, the <strong>function</strong> that wrote it, and the message with its ID (<code>ADM...</code>) and probability. The <code>db2diag</code> tool filters the file: <code>-H 1h</code> for the last hour, <code>-l</code> for levels (<code>Severe</code>, <code>Error</code>, <code>Warning</code>, <code>Event</code>, <code>Info</code>), <code>-g</code> for a field filter.",
+          "commands": [
+            "db2diag -H 2d -l Error,Severe | head -30",
+            "db2diag -H 1d -l Warning | head -20"
+          ]
+        },
+        {
+          "title": "Step 3 • Count the messages, short format",
+          "tag": "db2diag -fmt",
+          "explanation": "<code>-fmt</code> prints chosen fields only (the message text is the field <code>msg</code>); with <code>grep -o</code>, <code>sort | uniq -c</code> this gives a one-line overview of the message numbers the instance complained about. <code>-g</code> filters by any field, e.g. <code>msg:=ADM1823E</code> (log full), <code>db=SAMPLE</code> or <code>function:=sqlpgFlush</code>; several conditions are combined with <code>,</code> (AND) and <code>:=</code> (contains).",
+          "commands": [
+            "db2diag -H 3d -l Error,Severe,Warning -fmt '%{msg}' | grep -oE '[A-Z]{3,4}[0-9]{4,5}[A-Z]' | sort | uniq -c | sort -rn | head",
+            "db2diag -H 3d -g 'db=SAMPLE,level=Error' -fmt '%ts %{msg}' | cut -c1-110 | head -8"
+          ]
+        },
+        {
+          "title": "Step 4 • Provoke an error and find it",
+          "tag": "SQL1042C / SQL0964C",
+          "explanation": "Earlier labs caused real errors: the log-full condition of Lab 11 (<code>ADM1823E</code>), the forced applications of Lab 10, the failed logins. Find their traces in the diagnostic log and in the administration notification log. If a filter shows nothing, the event is older than the time window or was only reported to the application.",
+          "commands": [
+            "db2diag -H 7d -g 'msg:=ADM1823E' | head -16",
+            "db2diag -H 7d -g 'msg:=ADM1' -fmt '%ts %msg' | grep '^20' | cut -c1-100 | tail -5"
+          ]
+        },
+        {
+          "title": "Step 5 • Look up an error code",
+          "tag": "db2 ? SQLnnnn",
+          "explanation": "Every message has an ID: <code>SQL</code> + number + a letter (<code>N</code> normal, <code>W</code> warning, <code>C</code> critical, <code>I</code> information), <code>ADM</code> for the administration log, <code>DBI</code> for tools. <code>db2 ? SQL0964</code> explains the message and the recommended action - the first thing to do with any error. <code>db2 \"? 57011\"</code> explains an SQLSTATE.",
+          "commands": [
+            "db2 \"? SQL0964\"",
+            "db2 \"? SQL1116\" | head -14",
+            "db2 \"? 40001\""
+          ]
+        },
+        {
+          "title": "Step 6 • Check a transaction log file",
+          "tag": "db2cklog",
+          "explanation": "<code>db2cklog</code> checks the integrity of archived log files before they are used in a roll-forward: a damaged log is the most unpleasant surprise of a recovery. It reads one or a range of log files. Take the first archived file from Lab 11.",
+          "commands": [
+            "ls /database/archive/db2inst1/SAMPLE/NODE0000/LOGSTREAM0000/C0000000/ | head -4",
+            "db2cklog check 0 ARCHLOGPATH /database/archive/db2inst1/SAMPLE/NODE0000/LOGSTREAM0000/C0000000 2>&1 | head -12"
+          ]
+        },
+        {
+          "title": "Step 7 • Collect everything: db2support",
+          "tag": "db2support",
+          "explanation": "<code>db2support</code> collects configuration, db2diag.log, registry, operating-system data and (with <code>-d</code> and <code>-c</code>) the database configuration and optimizer data in one <code>db2support.zip</code> for IBM support. It takes a few minutes - the container is emulated; wait for the prompt. The command first removes the result of an earlier run, because <code>db2support</code> cannot write into a non-empty directory. The final lines report some warnings and errors: they come from components that are not configured here (for example Text Search) and are not a problem of the lab. <code>-s</code> adds system information; the result is the file that every support case asks for first.",
+          "commands": [
+            "rm -rf /database/backup/support; mkdir -p /database/backup/support && cd /database/backup/support && time db2support . -d sample -c -s 2>&1 | tail -8",
+            "ls -lh /database/backup/support/ | head",
+            "unzip -l /database/backup/support/db2support.zip | head -15"
+          ]
+        },
+        {
+          "title": "Step 8 • Trace and FODC - for IBM support",
+          "tag": "db2trc / db2fodc",
+          "explanation": "<code>db2trc</code> is the instance-level trace facility: switch it on, reproduce the problem, dump and switch off (it slows the instance, so only on request of support). <code>db2fodc</code> is <em>First Occurrence Data Capture</em>: it collects data automatically at a hang, performance problem or crash (<code>FODC</code> directories inside <code>DIAGPATH</code>). Do not use either routinely.",
+          "commands": [
+            "db2trc off; db2trc on -l 2m; db2 connect to sample; db2 \"values current timestamp\"; db2 connect reset; db2trc dump /tmp/trc.dmp; db2trc off",
+            "ls -lh /tmp/trc.dmp",
+            "db2fodc -help | head -14"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d17",
+      "tabTitle": "17: Audit",
+      "title": "Lab 17: Audit facility - who did what",
+      "description": "The <strong>audit facility</strong> records security-relevant events - connections, authorisation failures, DDL, access to chosen tables - into audit logs. Two parts: the instance-level tool <code>db2audit</code> (where the log lives, start/stop, archive, extract) and database-level <strong>audit policies</strong> (<code>CREATE AUDIT POLICY</code>, needs <code>SECADM</code>) that decide <em>what</em> is recorded and <em>for whom</em>. Do Lab 14 first (users, <code>SECADM</code> of the creator).",
+      "steps": [
+        {
+          "title": "Step 1 • Audit settings of the instance",
+          "tag": "db2audit describe",
+          "explanation": "<code>db2audit describe</code> shows the audit state and the default scope of the instance. The audit log files go to <code>~/sqllib/security/auditdata</code> unless <code>db2audit configure datapath</code> moves them - ideally to a different disk that the instance owner cannot alter.",
+          "commands": [
+            "db2audit describe",
+            "ls ~/sqllib/security/auditdata 2>&1 | head -4"
+          ]
+        },
+        {
+          "title": "Step 2 • Choose the places of the audit logs",
+          "tag": "db2audit configure",
+          "explanation": "Active logs and archived logs have their own directories. The setting is for the whole instance.",
+          "commands": [
+            "mkdir -p /database/backup/audit/active /database/backup/audit/archive",
+            "db2audit configure datapath /database/backup/audit/active archivepath /database/backup/audit/archive",
+            "db2audit describe | head -6"
+          ]
+        },
+        {
+          "title": "Step 3 • An audit policy for one table",
+          "tag": "CREATE AUDIT POLICY",
+          "explanation": "A policy lists the <strong>categories</strong> to record (<code>EXECUTE</code> = SQL statements with their user and optionally the host variables, <code>CHECKING</code> = authorisation checks, <code>VALIDATE</code> = logins, <code>SECMAINT</code> = grants and revokes, <code>OBJMAINT</code> = DDL, <code>CONTEXT</code> = the statement text) and whether to log success, failure or both. <code>AUDIT TABLE ... USING POLICY</code> attaches it to a table. Policies are created by <code>SECADM</code>, which is the creator of <code>SAMPLE</code>.",
+          "commands": [
+            "db2 connect to sample",
+            "db2 \"create audit policy emp_pol categories execute status both, checking status both, secmaint status both error type audit\"",
+            "db2 \"audit table db2inst1.employee using policy emp_pol\"",
+            "db2 \"audit database using policy emp_pol\"",
+            "db2 \"select varchar(auditpolicyname,12) policy, executestatus, checkingstatus, secmaintstatus from syscat.auditpolicies\""
+          ]
+        },
+        {
+          "title": "Step 4 • Start the audit and generate events",
+          "tag": "db2audit start",
+          "explanation": "Auditing starts with <code>db2audit start</code>. We then do things an auditor wants to see: bob reads the employee table, alice tries to read it without privilege (a failure), the DBA grants a privilege.",
+          "commands": [
+            "db2audit start",
+            "db2 \"select count(*) from db2inst1.employee\"",
+            "db2 \"grant select on table db2inst1.employee to user bob\"",
+            "db2 connect reset; db2 connect to sample user bob using db2lab123",
+            "db2 \"select empno, lastname from db2inst1.employee fetch first 2 rows only\"",
+            "db2 connect reset; db2 connect to sample user alice using db2lab123",
+            "db2 \"select empno from db2inst1.employee fetch first 2 rows only\"",
+            "db2 connect reset"
+          ]
+        },
+        {
+          "title": "Step 5 • Flush, archive and extract",
+          "tag": "db2audit extract",
+          "explanation": "The audit log is binary. <code>db2audit flush</code> forces the buffered records to disk, <code>archive</code> closes the active file and moves it to the archive directory (new records go to a new file), and <code>extract</code> converts an archived file to a readable text file (<code>DELASC</code> = tables to load into Db2 for analysis; <code>FILE</code> = a plain report). The command extracts only the newest archive file (<code>ls -t | head -1</code>), and first removes the old <code>report.txt</code>, because <code>extract</code> appends to an existing file - otherwise older runs of this lab would mix into the report.",
+          "commands": [
+            "db2audit flush",
+            "db2audit archive database sample to /database/backup/audit/archive",
+            "ls -l /database/backup/audit/archive",
+            "rm -f /database/backup/audit/report.txt; db2audit extract file /database/backup/audit/report.txt from files $(ls -t /database/backup/audit/archive/db2audit.db.SAMPLE.log.* | head -1)",
+            "wc -l /database/backup/audit/report.txt"
+          ]
+        },
+        {
+          "title": "Step 6 • Read the report",
+          "tag": "audit records",
+          "explanation": "The report is a list of <code>name=value;</code> lines. Each record starts with a <code>timestamp</code> and has a <code>category</code> (<code>EXECUTE</code>, <code>CHECKING</code>, <code>SECMAINT</code>), an <code>audit event</code> (<code>CONNECT</code>, <code>STATEMENT</code>, <code>CHECKING_OBJECT</code>, <code>GRANT</code>), the user (<code>authid</code>), the application and the result code (<code>event status</code>: 0 = success, -551 = <code>SQL0551N</code> not authorised). The failed select of alice is the typical finding (third command); it appears only when alice has no right on the table, that is after the clean-up of Lab 14.",
+          "commands": [
+            "grep -E '^timestamp|category=|audit event=|authid=|event status=|statement text=' /database/backup/audit/report.txt | head -40 | cut -c1-120",
+            "grep -c 'authid=ALICE' /database/backup/audit/report.txt",
+            "grep -B8 -A8 'event status=-551' /database/backup/audit/report.txt | grep -E '^timestamp|category=|audit event=|authid=|event status=' | head -10"
+          ]
+        },
+        {
+          "title": "Step 7 • Switch auditing off and clean up",
+          "tag": "db2audit stop",
+          "explanation": "Auditing slows the system and the logs grow; switch it off when not needed and keep the archive according to the rules of the company. Policies are removed in reverse order.",
+          "commands": [
+            "db2audit stop",
+            "db2 connect to sample",
+            "db2 \"audit table db2inst1.employee remove policy\"",
+            "db2 \"audit database remove policy\"",
+            "db2 \"drop audit policy emp_pol\"",
+            "db2 \"revoke select on table db2inst1.employee from user bob\"",
+            "db2 connect reset",
+            "db2audit describe | head -3"
+          ]
+        }
+      ]
+    }
+  ]
+}

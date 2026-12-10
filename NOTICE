@@ -1,0 +1,21 @@
+Lab Console
+Copyright 2026 Jan Musil
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party products are NOT part of this repository and are not covered by
+this licence. They are pulled or downloaded at run time and remain under
+their own licences and terms:
+
+  - nginx                (BSD-2-Clause)             container image docker.io/library/nginx
+  - ttyd                 (MIT)                      binary downloaded from github.com/tsl0922/ttyd
+  - PostgreSQL           (PostgreSQL License)       container image docker.io/library/postgres
+  - IBM Informix Developer Edition   (IBM licence)  container image icr.io/informix/informix-developer-database
+  - IBM Db2 Community Edition        (IBM licence)  container image icr.io/db2_community/db2
+
+The IBM images require explicit acceptance of the IBM licence (DB_LICENSE=accept).
+
+IBM, Informix and Db2 are trademarks of International Business Machines
+Corporation. PostgreSQL is a trademark of the PostgreSQL Community
+Association of Canada. All other names are trademarks of their owners. This
+project is independent and is not affiliated with or endorsed by them.

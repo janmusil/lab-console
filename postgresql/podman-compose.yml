@@ -98,12 +98,12 @@ services:
       - TERMINAL_HOST=${TERMINAL_HOST:-postgres-db}
       - TERMINAL_PORT=${TERMINAL_PORT:-7681}
       # Optional second web UI (lab "webPane"). No PostgreSQL lab uses it; set
-      # HQ_HOST/HQ_PORT to any web UI (e.g. pgAdmin) if you add one.
-      - HQ_HOST=${HQ_HOST:-postgres-db}
-      - HQ_PORT=${HQ_PORT:-8080}
+      # WEBPANE_HOST/WEBPANE_PORT to any web UI (e.g. pgAdmin) if you add one.
+      - WEBPANE_HOST=${WEBPANE_HOST:-postgres-db}
+      - WEBPANE_PORT=${WEBPANE_PORT:-8080}
     ports:
       - "${WEB_PORT:-8888}:8080"
-      - "${HQ_WEB_PORT:-8889}:8081"       # optional second web UI through the nginx proxy
+      - "${WEBPANE_PROXY_PORT:-8889}:8081"       # optional second web UI through the nginx proxy
     volumes:
       # Selectable lab material (one sub-folder per lab set), edit without rebuild
       - ${LABS_DIR:-./labs}:/labs:ro,z

@@ -1,0 +1,93 @@
+# =============================================================================
+# Db2 Lab Console   (stack directory: db2/)
+#
+#   db2-db  : the Db2 Community Edition container (stock image, fully specified HERE)
+#   web-app : the COMMON lab console (../web-app) - identical for every
+#             technology; only TERMINAL_HOST/PORT and the lab folder differ
+#
+# The two services are independent:
+#   * web-app has no depends_on and no build-time knowledge of the database.
+#     It only needs TERMINAL_HOST/TERMINAL_PORT (where ttyd runs) at run time.
+#   * lab material is not baked into the image: LABS_DIR on the host is mounted
+#     at /labs; every sub-folder is one selectable lab set.
+#
+# CONFIGURATION: settings come from the ".env" file next to this file (RECOMMENDED:
+# cp .env.example .env, then edit). If .env does not exist, the defaults written
+# below apply; they are the same values as in .env.example (keep the two in sync).
+#
+# LICENCE: DB_LICENSE is intentionally empty. Set DB_LICENSE=accept in .env, otherwise
+# the Db2 container refuses to start.
+#
+# The console (container name, ports 8888/8889, network) is IDENTICAL in every stack
+# directory, so only ONE stack runs at a time: "podman-compose down" the other one
+# first. What differs per stack: the database container, .env, and the labs/ folder.
+#
+# Usage (run inside this directory, db2/):
+#   podman-compose up -d                 # both
+#   podman-compose up -d web-app         # web console only
+#   podman-compose up -d db2-db          # database only
+#   podman-compose down                  # stop (data volume is kept)
+#   podman-compose down -v               # stop and DELETE all data
+# =============================================================================
+services:
+
+  db2-db:
+    # Stock Db2 Community Edition image - not modified, not built here.
+    image: ${DB_IMAGE:-icr.io/db2_community/db2:latest}
+    platform: linux/amd64                   # the IBM image is amd64 only (emulated on Apple Silicon)
+    container_name: ${DB_CONTAINER_NAME:-db2-db}
+    hostname: ${DB_HOSTNAME:-db2-db}
+    privileged: true                        # required by the Db2 image
+    # The stock image has no web terminal. This mounted wrapper downloads ttyd,
+    # starts it once Db2 is ready, then runs the image's original entrypoint.
+    entrypoint: ["/bin/bash", "/opt/ext/entrypoint-ext.sh"]
+    environment:
+      - LICENSE=${DB_LICENSE:-}                         # must be "accept" (set in .env)
+      - DB2INSTANCE=db2inst1
+      - DB2INST1_PASSWORD=${DB_PASSWORD:-db2lab123}     # lab password of the instance owner - LAB USE ONLY
+      - DBNAME=${DB_NAME:-testdb}                       # database created on first start (empty = none)
+      - AUTOCONFIG=${DB_AUTOCONFIG:-false}              # keep the lab small: no memory auto-tuning
+      - ARCHIVE_LOGS=false
+      - TTYD_PORT=7681
+    ports:
+      - "${DB_PORT:-50000}:50000"           # Db2 remote connections
+      - "${TTYD_PORT:-7683}:7681"           # ttyd terminal (direct access)
+    volumes:
+      - db2-data:/database:suid,exec,dev                  # instance, databases, config - persistent
+      - ./db/entrypoint-ext.sh:/opt/ext/entrypoint-ext.sh:ro,z
+    networks:
+      - lab-net
+    restart: unless-stopped
+
+  web-app:
+    # THE COMMON lab console: the same image and source (../web-app) for every technology.
+    image: ${WEB_IMAGE:-localhost/lab-console:latest}
+    build:
+      context: ../web-app
+      dockerfile: Dockerfile
+    container_name: ${WEB_CONTAINER_NAME:-lab-console}
+    hostname: ${WEB_CONTAINER_NAME:-lab-console}
+    environment:
+      # Where the database host's ttyd listens (compose service name by default).
+      - TERMINAL_HOST=${TERMINAL_HOST:-db2-db}
+      - TERMINAL_PORT=${TERMINAL_PORT:-7681}
+      # Optional second web UI (lab "webPane"). No Db2 lab uses it.
+      - WEBPANE_HOST=${WEBPANE_HOST:-db2-db}
+      - WEBPANE_PORT=${WEBPANE_PORT:-8080}
+    ports:
+      - "${WEB_PORT:-8888}:8080"
+      - "${WEBPANE_PROXY_PORT:-8889}:8081"       # optional second web UI through the nginx proxy
+    volumes:
+      # Selectable lab material (one sub-folder per lab set), edit without rebuild
+      - ${LABS_DIR:-./labs}:/labs:ro,z
+    networks:
+      - lab-net
+    restart: unless-stopped
+
+volumes:
+  db2-data:
+    name: ${DATA_VOLUME:-db2-lab-data}
+
+networks:
+  lab-net:
+    name: ${NETWORK_NAME:-lab-net}

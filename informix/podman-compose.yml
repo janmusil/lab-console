@@ -64,11 +64,11 @@ services:
       - TERMINAL_HOST=${TERMINAL_HOST:-informix-db}
       - TERMINAL_PORT=${TERMINAL_PORT:-7681}
       # InformixHQ web UI (started by the HQ lab inside the database container)
-      - HQ_HOST=${HQ_HOST:-informix-db}
-      - HQ_PORT=${HQ_PORT:-8080}
+      - WEBPANE_HOST=${WEBPANE_HOST:-informix-db}
+      - WEBPANE_PORT=${WEBPANE_PORT:-8080}
     ports:
       - "${WEB_PORT:-8888}:8080"
-      - "${HQ_WEB_PORT:-8889}:8081"       # InformixHQ through the nginx proxy
+      - "${WEBPANE_PROXY_PORT:-8889}:8081"       # InformixHQ through the nginx proxy
     volumes:
       # Selectable lab material (one sub-folder per lab), edit without rebuild
       - ${LABS_DIR:-./labs}:/labs:ro,z

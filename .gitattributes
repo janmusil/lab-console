@@ -1,0 +1,19 @@
+# Files that are mounted into / run inside Linux containers MUST keep LF line
+# endings, also when checked out on Windows (core.autocrlf=true would turn them
+# into CRLF and "bash entrypoint-ext.sh" fails with "\r: command not found").
+*.sh                      text eol=lf
+*.template                text eol=lf
+*.yml                     text eol=lf
+*.json                    text eol=lf
+*.html                    text eol=lf
+.env.example              text eol=lf
+.env                      text eol=lf
+Dockerfile                text eol=lf
+
+# Windows scripts keep CRLF
+*.ps1                     text eol=crlf
+*.cmd                     text eol=crlf
+*.bat                     text eol=crlf
+
+# Binary
+*.pdf                     binary
