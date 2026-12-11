@@ -2,11 +2,10 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-An interactive **hands-on lab platform for databases and other server products**: the browser shows the lab text on the left and a **live terminal inside the target container** on the right, and every command in the lab text is a button that types and runs it in that terminal, so the learner reads, clicks and sees the real output of the real product. To try it, get the source with `git clone https://github.com/janmusil/lab-console.git` (update later with `git pull`), change into a stack directory (`cd lab-console/<stack>`, e.g. `postgresql`, `informix`, `db2`), copy the sample configuration with `cp .env.example .env` (check the stack's `NOTES.md` for any required settings such as licence acceptance), build the console image (on Linux/macOS: `podman-compose build web-app`; on Windows: `.\build-multiarch.ps1`, see [section 10.1](#101-windows)), start it with `podman-compose up -d`, and open **http://localhost:8888**; the prerequisites are listed in [section 3.1](#31-prerequisites).
+An interactive **hands-on lab platform for server products, CLI tools, and runtime environments**: the browser shows the lab text on the left and a **live terminal inside the target container** on the right, and every command in the lab text is a button that types and runs it in that terminal, so the learner reads, clicks and sees the real output of the real product. To try it, get the source with `git clone https://github.com/janmusil/lab-console.git` (update later with `git pull`), change into a stack directory (`cd lab-console/<stack>`), copy the sample configuration with `cp .env.example .env` (check the stack's `NOTES.md` for any required settings such as licence acceptance), build the console image (on Linux/macOS: `podman-compose build web-app`; on Windows: `.\build-multiarch.ps1`, see [section 10.1](#101-windows)), start it with `podman-compose up -d`, and open **http://localhost:8888**; the prerequisites are listed in [section 3.1](#31-prerequisites).
 
 * **One common console** (`web-app/`) - plain static HTML/JS behind nginx, with no product-specific code.
-* **One directory per technology stack** (`informix/`, `postgresql/`, `db2/`) - the stock product image,
-  a small wrapper that adds the web terminal, a compose file, and the lab sets.
+* **One directory per technology stack** - the stock product image, a small wrapper that adds the web terminal, a compose file, and the lab sets.
 * **Labs are data, not code** - a lab set is one JSON file. Add, edit or replace labs without
   rebuilding anything.
 
@@ -95,17 +94,15 @@ lab-console/
 ├── build-multiarch.sh             # builds the web-app image for amd64 + arm64 (Linux/macOS)
 ├── build-multiarch.ps1            # the same for Windows PowerShell
 ├── .gitattributes                 # forces LF line endings for files that run in Linux containers
-├── informix/                      # technology stack
-│   ├── podman-compose.yml         #   target service + web-app service
-│   ├── .env.example               #   sample configuration  (copy to .env; .env is not in git)
-│   ├── db/entrypoint-ext.sh       #   wrapper: starts ttyd, then the image's own entrypoint
-│   ├── labs/                      #   mounted at /labs - one sub-folder per lab set
-│   │   └── <lab-set>/
-│   │       ├── lab-data.json      #     title, labs, steps, commands
-│   │       └── scripts.json       #     optional: script name -> source shown on hover
-│   └── NOTES.md                   #   everything specific to this stack
-├── postgresql/                    # same structure
-└── db2/                           # same structure
+└── <stack>/                       # technology stack directory (e.g. informix/, postgresql/, db2/)
+    ├── podman-compose.yml         #   target service + web-app service
+    ├── .env.example               #   sample configuration  (copy to .env; .env is not in git)
+    ├── db/entrypoint-ext.sh       #   wrapper: starts ttyd, then the image's own entrypoint
+    ├── labs/                      #   mounted at /labs - one sub-folder per lab set
+    │   └── <lab-set>/
+    │       ├── lab-data.json      #     title, labs, steps, commands
+    │       └── scripts.json       #     optional: script name -> source shown on hover
+    └── NOTES.md                   #   everything specific to this stack
 ```
 
 </details>
@@ -133,7 +130,7 @@ Common to all stacks:
 | **Only one stack at a time** | The console container name and ports are the same in every stack. |
 
 Stack-specific prerequisites (image, platform, licence, memory, disk): see the *Prerequisites* section in
-[informix/NOTES.md](informix/NOTES.md), [postgresql/NOTES.md](postgresql/NOTES.md) and [db2/NOTES.md](db2/NOTES.md).
+the respective stack's `NOTES.md` (e.g. [informix/NOTES.md](informix/NOTES.md), [postgresql/NOTES.md](postgresql/NOTES.md), [db2/NOTES.md](db2/NOTES.md)).
 
 Check the tools before you start:
 
@@ -146,9 +143,9 @@ podman info                          # must work without errors (macOS/Windows: 
 ### 3.2 Start
 
 ```bash
-cd postgresql                        # or: informix, db2, etc.
+cd <stack>                           # navigate to the stack directory
 cp .env.example .env                 # optional but recommended (see section 5)
-# If required by the stack: edit .env (e.g. set DB_LICENSE=accept; see stack's NOTES.md)
+# If required by the stack: edit .env (e.g. set licence acceptance; see stack's NOTES.md)
 podman-compose build web-app         # builds the common console image (see section 10.1 for Windows)
 podman-compose up -d                 # target service + console
 ```
@@ -210,7 +207,7 @@ You can also type in the terminal yourself at any time. It is a normal shell.
 | **Instant Exec** | **On** (default): a clicked command is typed *and* executed. **Off**: it is only typed; you press Enter yourself (useful to edit it first). |
 | **✏ Edit Labs** | Opens the visual lab editor for the selected lab set ([section 7](#7-authoring-labs)). |
 | **⏹ Ctrl+C** | Sends Ctrl+C (SIGINT) to the terminal - stops a long-running command. |
-| **🚪 Ctrl+D** | Sends Ctrl+D (end of input) - leaves a client (such as a database CLI) or ends a heredoc. |
+| **🚪 Ctrl+D** | Sends Ctrl+D (end of input) - leaves an interactive shell/client or ends a heredoc. |
 | **🧹 Clear** | Clears the terminal screen. |
 | **📝 Custom Config ✕** | Appears when the lab set was changed in the editor and the change is used from the browser's storage. The **✕** discards it and returns to the file on disk. |
 
@@ -307,7 +304,7 @@ TERMINAL_HOST=service.example.com podman-compose up -d web-app
 ### 5.3 Variables of the target container
 
 They differ per technology stack (image, licence, passwords, volumes, ports). See the configuration
-table in the `NOTES.md` of the stack. Typical variables include `DB_IMAGE` (or product image), container
+table in the `NOTES.md` of the stack. Typical variables include image name, container
 name, hostname, data volumes, and `TTYD_PORT` (host port of the terminal, for direct access).
 
 ### 5.4 Default host ports
@@ -501,8 +498,8 @@ data need no change.
    ```
 2. Start the desired stack:
    ```powershell
-   cd postgresql                          # or: informix, db2, etc.
-   Copy-Item .env.example .env            # edit .env if required (e.g. set DB_LICENSE=accept)
+   cd <stack>                             # navigate to the stack directory
+   Copy-Item .env.example .env            # edit .env if required (see stack's NOTES.md)
    podman compose -f podman-compose.yml up -d
    ```
 
@@ -521,7 +518,7 @@ Multi-arch image build: `.\build-multiarch.ps1` (supports `-Push <registry/name:
 |---|---|
 | Console image build | Always build the local `web-app` image using **[`build-multiarch.ps1`](build-multiarch.ps1)** from the repository root. |
 | Containers | Unchanged - Linux containers inside the podman machine. Windows containers are **not** supported. |
-| Host folders | `./db/entrypoint-ext.sh` and `LABS_DIR` are bind-mounted from the Windows disk into the VM. Keep the repository on a local drive (e.g. `C:\Users\<you>\lab-console`); network drives and `\\server\share` paths do not mount. In `.env` write `LABS_DIR` with forward slashes, e.g. `LABS_DIR=C:/labs/informix`. |
+| Host folders | `./db/entrypoint-ext.sh` and `LABS_DIR` are bind-mounted from the Windows disk into the VM. Keep the repository on a local drive (e.g. `C:\Users\<you>\lab-console`); network drives and `\\server\share` paths do not mount. In `.env` write `LABS_DIR` with forward slashes, e.g. `LABS_DIR=C:/labs/<stack>`. |
 | Data | Services store data in **named volumes** inside the VM (not on the NTFS disk), so file-permission and performance problems of Windows bind mounts do not occur. `down -v` deletes them. |
 | Ports | `8888`, `8889` and the service ports must be free on Windows. Check with `netstat -ano \| findstr :8888`. Hyper-V can reserve port ranges (`netsh int ipv4 show excludedportrange protocol=tcp`); change the port in `.env` if one is excluded. |
 | `localhost` | With WSL 2 the published ports are reachable as `http://localhost:8888` from the Windows browser. If not, use the IP of `podman machine ssh -- hostname -I`. |
@@ -550,7 +547,7 @@ This is a **training environment**. Treat it that way:
 | Symptom | Likely cause and fix |
 |---|---|
 | Right pane says *"Terminal host ... is not reachable"* (503) | The target container is not running or ttyd has not started yet (first start, or licence was not accepted). Check `podman ps`, `podman logs <service-container>`, then press **Reconnect**. |
-| Container exits immediately at start | `DB_LICENSE` (or required configuration) is empty. Set required variables in `.env` (see stack's `NOTES.md`). |
+| Container exits immediately at start | Required configuration or licence acceptance is missing. Set required variables in `.env` (see stack's `NOTES.md`). |
 | Terminal never appears; log says *could not download ttyd* | No internet access from the container on the first start. Fix the network or place a ttyd binary at the path used by the wrapper. |
 | *"No lab material found"* | `LABS_DIR` does not contain sub-folders with a `lab-data.json`, or the folder is not mounted (check the path and the `:z` SELinux option on Linux). |
 | Lab text changed on disk but the page shows the old text | A browser copy from the editor is in use (*Custom Config* badge). Click **✕** next to it. |
@@ -565,7 +562,7 @@ This is a **training environment**. Treat it that way:
 | Everything changed unexpectedly | Start from scratch with `podman-compose down -v` and run the labs again in order. |
 
 Stack-specific details and troubleshooting are in the `NOTES.md` of each stack:
-[informix](informix/NOTES.md), [postgresql](postgresql/NOTES.md), [db2](db2/NOTES.md).
+[`informix/NOTES.md`](informix/NOTES.md), [`postgresql/NOTES.md`](postgresql/NOTES.md), [`db2/NOTES.md`](db2/NOTES.md).
 
 ---
 
@@ -576,10 +573,9 @@ This covers everything in this repository: the console (`web-app/`), the compose
 scripts, the lab sets (`*/labs/`), the documentation and the scripts. You may use, modify and
 redistribute it, also commercially, under the terms of that license.
 
-**Not covered:** third-party products and container images. Stacks pull stock vendor images
-(e.g. PostgreSQL, IBM Informix Developer Edition, IBM Db2 Community Edition) and download the `ttyd`
+**Not covered:** third-party products and container images. Stacks pull stock vendor images and download the `ttyd`
 binary (MIT) at run time. They remain under their own licenses; proprietary images may require you to accept
-vendor license terms (e.g. `DB_LICENSE=accept`). Product names are trademarks of their owners; this project is
+vendor license terms (see stack's `NOTES.md`). Product names are trademarks of their owners; this project is
 independent of them.
 
 Contributions are welcome - for example new lab sets, corrections of command output for another
