@@ -21,6 +21,19 @@ known limits. This file describes only the platform and how to use it. The table
 | [`postgresql/`](postgresql/) | [postgresql/NOTES.md](postgresql/NOTES.md) |
 | [`db2/`](db2/) | [db2/NOTES.md](db2/NOTES.md) |
 
+> **Disclaimer:** The information presented in this repository is intended for technical education and
+> demonstration purposes only and reflects the author's understanding and experience. Lab Console is an
+> independent, illustrative training environment built around unmodified vendor container images of the
+> database products it uses (such as IBM Informix and IBM Db2). It should not be interpreted as an
+> officially supported product or feature of IBM or of any other database vendor, nor as a roadmap
+> commitment or announcement of future functionality. Any examples, command outputs, performance
+> observations, or lab results are specific to the environment and product versions in which they were
+> evaluated and may vary. The labs include exercises that change, break or delete data, and the console
+> provides unauthenticated shell access to the database container, so use it only on isolated,
+> non-production systems. Readers should independently assess compatibility, security, performance, and
+> suitability before considering use in production environments. Official vendor product documentation,
+> licensing terms, and support policies take precedence.
+
 ---
 
 ## Contents
