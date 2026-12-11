@@ -2,24 +2,21 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-An interactive **hands-on lab platform for databases and other server products**. The browser shows
-the lab text on the left and a **live terminal inside the product's container** on the right. Every
-command in the lab text is a button: one click sends it to the terminal and runs it. The learner
-reads, clicks, and sees the real output of the real product.
+An interactive **hands-on lab platform for databases and other server products**: the browser shows the lab text on the left and a **live terminal inside the target container** on the right, and every command in the lab text is a button that types and runs it in that terminal, so the learner reads, clicks and sees the real output of the real product. To try it, get the source with `git clone https://github.com/janmusil/lab-console.git` (update later with `git pull`), change into a stack directory (`cd lab-console/<stack>`, e.g. `postgresql`, `informix`, `db2`), copy the sample configuration with `cp .env.example .env` (check the stack's `NOTES.md` for any required settings such as licence acceptance), build the console image (on Linux/macOS: `podman-compose build web-app`; on Windows: `.\build-multiarch.ps1`, see [section 10.1](#101-windows)), start it with `podman-compose up -d`, and open **http://localhost:8888**; the prerequisites are listed in [section 3.1](#31-prerequisites).
 
 * **One common console** (`web-app/`) - plain static HTML/JS behind nginx, with no product-specific code.
-* **One directory per technology** (`informix/`, `postgresql/`, `db2/`) - the stock database image,
+* **One directory per technology stack** (`informix/`, `postgresql/`, `db2/`) - the stock product image,
   a small wrapper that adds the web terminal, a compose file, and the lab sets.
 * **Labs are data, not code** - a lab set is one JSON file. Add, edit or replace labs without
   rebuilding anything.
 
-| Stack | Directory | Database container | Lab sets |
+| Stack | Directory | Target container | Notes & details |
 |---|---|---|---|
-| IBM Informix | [`informix/`](informix/NOTES.md) | `informix-db` | `informix-for-newbies`, `informix-15-new-features`, `diagnostics-quickstart` |
-| PostgreSQL | [`postgresql/`](postgresql/NOTES.md) | `postgres-db` | `postgresql-for-newbies` |
-| IBM Db2 | [`db2/`](db2/NOTES.md) | `db2-db` | `db2-for-newbies` |
+| IBM Informix | [`informix/`](informix/NOTES.md) | `informix-db` | [informix/NOTES.md](informix/NOTES.md) |
+| PostgreSQL | [`postgresql/`](postgresql/NOTES.md) | `postgres-db` | [postgresql/NOTES.md](postgresql/NOTES.md) |
+| IBM Db2 | [`db2/`](db2/NOTES.md) | `db2-db` | [db2/NOTES.md](db2/NOTES.md) |
 
-Everything specific to one database (image, licence, environment variables, wrapper script,
+Everything specific to a technology stack (image, licence, environment variables, wrapper script, port mappings,
 lab dependencies, known limits) is in the `NOTES.md` of that directory. This file describes the
 platform and how to use it.
 
@@ -50,7 +47,7 @@ flowchart LR
     B[Browser<br/>http://localhost:8888]
     subgraph lab-net [podman network lab-net]
       W["lab-console<br/>nginx + static UI<br/>:8080 / :8081"]
-      D["database container (stock image)<br/>wrapper entrypoint + ttyd :7681"]
+      D["target container (stock image)<br/>wrapper entrypoint + ttyd :7681"]
     end
     L[(host folder<br/>labs/)]
     B -- "/ , /labs/..." --> W
@@ -60,12 +57,12 @@ flowchart LR
 ```
 
 1. **The console** (`lab-console` container, image `localhost/lab-console:latest`) serves the UI
-   and the lab files, and reverse-proxies `/terminal/` to the ttyd web terminal of the database
+   and the lab files, and reverse-proxies `/terminal/` to the ttyd web terminal of the target
    container.
-2. **The database container** runs the **unmodified stock vendor image**. A wrapper script
+2. **The target container** runs the **unmodified stock vendor image**. A wrapper script
    (`db/entrypoint-ext.sh`, mounted read-only) starts [ttyd](https://github.com/tsl0922/ttyd) and then hands over
    to the image's own entrypoint. The terminal is a login shell of the product's administration
-   user, so the lab commands run exactly as a DBA would type them.
+   user, so the lab commands run exactly as an administrator would type them.
 3. **The UI** finds the terminal inside its iframe and **types the command into it**, as if you had
    typed it. That is why commands behave exactly like manual input (history, environment, prompts).
 4. **Lab material** is read from the mounted `labs/` folder. Every sub-folder is one **lab set**.
@@ -75,8 +72,8 @@ flowchart LR
 | # | Point | Consequence |
 |---|---|---|
 | 1 | **Selectable lab material in an external folder.** `LABS_DIR` is mounted at `/labs`; every sub-folder is a lab set. | Adding a folder is enough - no rebuild, no restart. The header's *Lab set* drop-down is built from the folder listing. |
-| 2 | **The web app does not depend on the database container.** No `depends_on`, no product name in the image. The only link is `TERMINAL_HOST`/`TERMINAL_PORT`, resolved per request. | The console starts with the database absent; `/terminal/` answers 503 until the database is up, then works without restarting the console. The terminal can also point to a database host outside the compose file. |
-| 3 | **The database is defined in the stack's `podman-compose.yml` and uses the stock image.** | The database can run without the console and vice versa. No lab scripts are installed in the image; labs use only what ships with the product. |
+| 2 | **The web app does not depend on the target container.** No `depends_on`, no product name in the image. The only link is `TERMINAL_HOST`/`TERMINAL_PORT`, resolved per request. | The console starts with the target container absent; `/terminal/` answers 503 until the service is up, then works without restarting the console. The terminal can also point to a host outside the compose file. |
+| 3 | **The target service is defined in the stack's `podman-compose.yml` and uses the stock image.** | The service can run without the console and vice versa. No lab scripts are installed in the image; labs use only what ships with the product. |
 | 4 | **One console for every technology.** Same image, container name `lab-console`, ports **8888/8889**, network `lab-net`. | Run **one stack at a time**; `podman-compose down` the other first. |
 
 ---
@@ -99,14 +96,14 @@ lab-console/
 ├── build-multiarch.ps1            # the same for Windows PowerShell
 ├── .gitattributes                 # forces LF line endings for files that run in Linux containers
 ├── informix/                      # technology stack
-│   ├── podman-compose.yml         #   database service + web-app service
+│   ├── podman-compose.yml         #   target service + web-app service
 │   ├── .env.example               #   sample configuration  (copy to .env; .env is not in git)
 │   ├── db/entrypoint-ext.sh       #   wrapper: starts ttyd, then the image's own entrypoint
 │   ├── labs/                      #   mounted at /labs - one sub-folder per lab set
 │   │   └── <lab-set>/
 │   │       ├── lab-data.json      #     title, labs, steps, commands
 │   │       └── scripts.json       #     optional: script name -> source shown on hover
-│   └── NOTES.md                   #   everything specific to this database
+│   └── NOTES.md                   #   everything specific to this stack
 ├── postgresql/                    # same structure
 └── db2/                           # same structure
 ```
@@ -126,16 +123,16 @@ Common to all stacks:
 | **Host OS** | Linux, macOS (Intel or Apple Silicon) or Windows 10/11 with WSL 2 ([section 10](#10-platforms-intelamd-apple-silicon-windows)). The labs themselves run in Linux containers. |
 | **Container engine** | **podman** 4.x or newer (tested with 5.x). On macOS and Windows a running `podman machine` (Linux VM) is required. Docker is not tested. |
 | **Compose tool** | `podman-compose` **or** `podman compose` with Docker Compose v2 as provider. The compose files are named `podman-compose.yml`. |
-| **Rootful containers** | Needed only for the privileged database containers (Informix, Db2). Linux: run podman as root or use a rootful machine; macOS/Windows: `podman machine init --rootful`. |
-| **Resources** | PostgreSQL: 2 CPU cores, 2 GB RAM. Informix: 2 CPU cores, 4 GB RAM. Db2: **4 CPU cores, 8 GB RAM** (the Community Edition limit). On macOS/Windows give this to the podman machine: `podman machine set --cpus 4 --memory 8192`. Free disk: about 5 GB for PostgreSQL, 10 GB for Informix, 15 GB for Db2 (images, volumes, backups). These are working values, not vendor minimums. |
-| **Internet access** | On the first start: pull the images (`docker.io/library/nginx` for the console, plus the database image from `docker.io` or `icr.io`) and let the wrapper download the `ttyd` binary from `github.com`. The binary lives in the container file system, so it is downloaded again whenever the database container is **re-created** (not on a plain restart). Behind a proxy, configure it for podman and for the podman machine. |
-| **Free host ports** | `8888` (console), `8889` (second web UI proxy), the database port and the direct terminal port - see [section 5.4](#54-default-host-ports). Ports below 1024 are not used. |
+| **Rootful containers** | Needed if the stack uses privileged containers (see stack's `NOTES.md`). Linux: run podman as root or use a rootful machine; macOS/Windows: `podman machine init --rootful`. |
+| **Resources** | Varies by technology stack (CPU, RAM, free disk). See the *Prerequisites* section in the stack's `NOTES.md`. On macOS/Windows allocate sufficient resources to the podman machine: `podman machine set --cpus 4 --memory 8192`. |
+| **Internet access** | On the first start: pull the images (`docker.io/library/nginx` for the console, plus the product image from its registry) and let the wrapper download the `ttyd` binary from `github.com`. The binary lives in the container file system, so it is downloaded again whenever the container is **re-created** (not on a plain restart). Behind a proxy, configure it for podman and for the podman machine. |
+| **Free host ports** | `8888` (console), `8889` (second web UI proxy), plus the stack's service port and direct terminal port - see [section 5.4](#54-default-host-ports) and the stack's `NOTES.md`. Ports below 1024 are not used. |
 | **Browser** | Any current Chrome, Edge, Firefox or Safari. It must allow WebSockets (the terminal) and local storage (settings, editor). |
 | **Git** (optional) | To clone the repository. On Windows use Git for Windows; [`.gitattributes`](.gitattributes) keeps the scripts at LF line endings. |
-| **Licence** | Informix and Db2: you must accept the image licence by setting `DB_LICENSE=accept` in `.env`. PostgreSQL: none. |
+| **Licence** | If required by the vendor image, accept the licence in `.env` as documented in that stack's `NOTES.md`. |
 | **Only one stack at a time** | The console container name and ports are the same in every stack. |
 
-Per database (image, platform, licence, memory, disk): see the *Prerequisites* section in
+Stack-specific prerequisites (image, platform, licence, memory, disk): see the *Prerequisites* section in
 [informix/NOTES.md](informix/NOTES.md), [postgresql/NOTES.md](postgresql/NOTES.md) and [db2/NOTES.md](db2/NOTES.md).
 
 Check the tools before you start:
@@ -149,18 +146,18 @@ podman info                          # must work without errors (macOS/Windows: 
 ### 3.2 Start
 
 ```bash
-cd postgresql                        # or: informix, db2
+cd postgresql                        # or: informix, db2, etc.
 cp .env.example .env                 # optional but recommended (see section 5)
-# Informix and Db2 only: edit .env and set DB_LICENSE=accept  (see that stack's NOTES.md)
-podman-compose build web-app         # builds the common console image (the database image is pulled)
-podman-compose up -d                 # database + console
+# If required by the stack: edit .env (e.g. set DB_LICENSE=accept; see stack's NOTES.md)
+podman-compose build web-app         # builds the common console image (see section 10.1 for Windows)
+podman-compose up -d                 # target service + console
 ```
 
-> **Windows:** the same steps work in PowerShell (use `Copy-Item .env.example .env` instead of `cp`);
-> see [section 10.1](#101-windows) for the one-time setup of podman.
+> **Windows:** On Windows, create the local `web-app` image with `.\build-multiarch.ps1` before starting the stack;
+> see [section 10.1](#101-windows) for PowerShell steps and one-time setup.
 
-Open **http://localhost:8888**. The first start of the database can take from seconds (PostgreSQL)
-to several minutes (Db2 creates its instance). Until the terminal is ready the right pane shows
+Open **http://localhost:8888**. The first start of the service can take from seconds
+to several minutes depending on product initialization. Until the terminal is ready the right pane shows
 *"Terminal host ... is not reachable"* - wait and press **Reconnect**.
 
 Stop and start:
@@ -168,8 +165,8 @@ Stop and start:
 ```bash
 podman-compose down                  # stop; data volumes are kept
 podman-compose down -v               # stop and DELETE all data (start from scratch)
-podman-compose up -d web-app         # console only (database elsewhere or later)
-podman-compose up -d <db-service>    # database only: informix-db | postgres-db | db2-db
+podman-compose up -d web-app         # console only (target service elsewhere or later)
+podman-compose up -d <service>       # target service only (see stack's NOTES.md)
 ```
 
 > Run all commands **inside the stack directory**. The compose file is named `podman-compose.yml`;
@@ -198,8 +195,8 @@ The numbers in the picture are explained in its legend. Sections 4.2-4.8 describ
    with the next chip or step. A step's chips are meant to be run in order.
 5. Many steps **fail on purpose** (permission denied, constraint violation, deadlock). The step text
    says so; that is part of the lesson.
-6. **Run labs in order.** Labs of one set share state: an early lab creates the sample database or
-   tables that later labs use. The `NOTES.md` of each stack lists these dependencies.
+6. **Run labs in order.** Labs of one set share state: an early lab creates sample data or objects
+   that later labs use. The `NOTES.md` of each stack lists these dependencies.
 
 You can also type in the terminal yourself at any time. It is a normal shell.
 
@@ -213,7 +210,7 @@ You can also type in the terminal yourself at any time. It is a normal shell.
 | **Instant Exec** | **On** (default): a clicked command is typed *and* executed. **Off**: it is only typed; you press Enter yourself (useful to edit it first). |
 | **✏ Edit Labs** | Opens the visual lab editor for the selected lab set ([section 7](#7-authoring-labs)). |
 | **⏹ Ctrl+C** | Sends Ctrl+C (SIGINT) to the terminal - stops a long-running command. |
-| **🚪 Ctrl+D** | Sends Ctrl+D (end of input) - leaves a client such as `psql` or ends a heredoc. |
+| **🚪 Ctrl+D** | Sends Ctrl+D (end of input) - leaves a client (such as a database CLI) or ends a heredoc. |
 | **🧹 Clear** | Clears the terminal screen. |
 | **📝 Custom Config ✕** | Appears when the lab set was changed in the editor and the change is used from the browser's storage. The **✕** discards it and returns to the file on disk. |
 
@@ -238,7 +235,7 @@ refits its rows and columns. The width is stored in the browser.
 
 ### 4.6 Two terminals (split labs)
 
-Labs that need two sessions - a lock holder and a waiting session, an "application" and a "DBA" -
+Labs that need two sessions - a lock holder and a waiting session, an "application" and an "administrator" -
 are marked `splitTerminal` in the lab data. The right side then shows **Terminal 1 (top)** and
 **Terminal 2 (bottom)**, each with its own Clear / Ctrl+C / Ctrl+D / Reconnect buttons. Command chips
 carry a badge **T1** or **T2** and the button reads **Run in T1 ▶** / **Run in T2 ▶**; the click goes
@@ -248,15 +245,15 @@ Ctrl+C / Ctrl+D / Clear buttons are disabled in split labs; use the buttons of e
 ### 4.7 A second web UI next to the terminal
 
 A lab can define a `webPane` instead of a second terminal. The lower pane then shows a **web
-application** (for example the web console of a database product) through the console's proxy on
+application** (for example a web administration console) through the console's proxy on
 port **8889**. The pane has *New tab*, *Fullscreen* and *Reconnect* buttons. It is used only where a
 product ships its own web UI; see the `NOTES.md` of that stack.
 
 ### 4.8 Reconnect
 
-The terminal is a WebSocket; it ends when the database container restarts or the browser sleeps.
+The terminal is a WebSocket; it ends when the target container restarts or the browser sleeps.
 Press **🔄 Reconnect** (visible in split labs and for the web pane) or reload the page. If the
-database container is not running, `/terminal/` answers 503 with a message naming the host and port.
+target container is not running, `/terminal/` answers 503 with a message naming the host and port.
 
 ---
 
@@ -289,39 +286,40 @@ it in the other.** Changes take effect when the container is recreated:
 | `LABS_DIR` | `./labs` | Host folder mounted read-only at `/labs`; one sub-folder per lab set |
 | `WEB_IMAGE` | `localhost/lab-console:latest` | Image name used for build and run |
 | `WEB_CONTAINER_NAME` | `lab-console` | Container name and hostname |
-| `NETWORK_NAME` | `lab-net` | Shared network; the console finds the database by hostname on it |
+| `NETWORK_NAME` | `lab-net` | Shared network; the console finds the target service by hostname on it |
 
-### 5.2 Link to the database terminal
+### 5.2 Link to the target terminal
 
 | Variable | Default (per stack) | Description |
 |---|---|---|
-| `TERMINAL_HOST` | the database service name | Host where ttyd runs. Set it to use a database host **outside** this compose file |
+| `TERMINAL_HOST` | the target service name | Host where ttyd runs. Set it to use a service host **outside** this compose file |
 | `TERMINAL_PORT` | `7681` | Port of that ttyd. This is the **container** port on the compose network, not the published host port |
-| `WEBPANE_HOST` / `WEBPANE_PORT` | database service / `8080` | Host and port of the optional second web UI shown in a lab's `webPane` |
+| `WEBPANE_HOST` / `WEBPANE_PORT` | target service / `8080` | Host and port of the optional second web UI shown in a lab's `webPane` |
 
 The values are passed into the console container. `web-app/Dockerfile` carries the generic
 placeholder `lab-host` for running the image on its own (`podman run`); compose always passes the `.env` values.
 
 ```bash
-# attach the console to a database host that is not part of the compose file
-TERMINAL_HOST=db.example.com podman-compose up -d web-app
+# attach the console to a target host that is not part of the compose file
+TERMINAL_HOST=service.example.com podman-compose up -d web-app
 ```
 
-### 5.3 Variables of the database container
+### 5.3 Variables of the target container
 
-They differ per database (image, licence, passwords, volumes, ports). See the table in the
-`NOTES.md` of the stack. All stacks have `DB_IMAGE`, `DB_CONTAINER_NAME`, `DB_HOSTNAME`,
-`DATA_VOLUME` and `TTYD_PORT` (host port of the terminal, for direct access).
+They differ per technology stack (image, licence, passwords, volumes, ports). See the configuration
+table in the `NOTES.md` of the stack. Typical variables include `DB_IMAGE` (or product image), container
+name, hostname, data volumes, and `TTYD_PORT` (host port of the terminal, for direct access).
 
 ### 5.4 Default host ports
 
-| Stack | Console | Second web UI proxy | Database | Direct terminal (ttyd) |
-|---|---|---|---|---|
-| Informix | 8888 | 8889 | 9088 (SQLI), 9090 (DRDA) | 7681 |
-| PostgreSQL | 8888 | 8889 | 5432 | 7682 |
-| Db2 | 8888 | 8889 | 50000 | 7683 |
+| Service | Port | Description |
+|---|---|---|
+| Console (`WEB_PORT`) | `8888` | Web interface and terminal proxy |
+| Second web UI proxy (`WEBPANE_PROXY_PORT`) | `8889` | Reverse proxy for optional product web UI |
+| Target product port(s) | stack-specific | Defined in the stack's `.env` / `NOTES.md` |
+| Direct terminal (`TTYD_PORT`) | stack-specific | Direct browser access to ttyd (e.g. `7681`, `7682`, `7683`) |
 
-The ports must be free on the host. If you change `TTYD_PORT`, `TERMINAL_PORT` stays `7681`.
+The ports must be free on the host. If you change `TTYD_PORT`, `TERMINAL_PORT` on the container network stays `7681`. Refer to each stack's `NOTES.md` for its specific product and direct terminal ports.
 
 ---
 
@@ -333,26 +331,26 @@ A lab set is a folder `labs/<name>/` with two files.
 
 ```jsonc
 {
-  "title": "PostgreSQL for Newbies",          // shown in the header
-  "subtitle": "Architecture, configuration, ...",   // header; full text as tooltip
-  "defaultLabId": "p1",                        // lab opened first (default: the first lab)
+  "title": "Product Administration for Newbies", // shown in the header
+  "subtitle": "Architecture, configuration, ...", // header; full text as tooltip
+  "defaultLabId": "lab1", // lab opened first (default: the first lab)
   "labs": [
     {
-      "id": "p1",                              // unique id
-      "tabTitle": "1: First Look",             // "<number>: <name>" - the number is shown as a badge
-      "title": "Lab 1: First look ...",        // heading of the lab panel
+      "id": "lab1", // unique id
+      "tabTitle": "1: First Look", // "<number>: <name>" - the number is shown as a badge
+      "title": "Lab 1: First look ...", // heading of the lab panel
       "description": "HTML text under the title",
-      "env": "source setenv.sh",               // optional: command run in the terminal when the lab opens
-      "splitTerminal": true,                   // optional: two terminals (T1 top, T2 bottom)
-      "webPane": { "title": "Web UI", "port": 8889 },   // optional: web UI instead of terminal 2
+      "env": "source setenv.sh", // optional: command run in the terminal when the lab opens
+      "splitTerminal": true, // optional: two terminals (T1 top, T2 bottom)
+      "webPane": { "title": "Web UI", "port": 8889 }, // optional: web UI instead of terminal 2
       "steps": [
         {
-          "title": "Step 1 • What is running?",   // shown in the step header
-          "tag": "ps",                             // optional small label
+          "title": "Step 1 • What is running?", // shown in the step header
+          "tag": "ps", // optional small label
           "explanation": "HTML: <code>, <strong>, <em> ...",
-          "targetTerminal": 2,                     // optional (split labs): 1 (default) or 2
+          "targetTerminal": 2, // optional (split labs): 1 (default) or 2
           "commands": [
-            "ps -ef | head",                       // each string is one clickable chip
+            "ps -ef | head", // each string is one clickable chip
             "echo done"
           ]
         }
@@ -386,9 +384,9 @@ key gets a hover badge. An empty `{}` is fine (and is what all current lab sets 
 ### 7.1 Add a lab set
 
 ```bash
-mkdir postgresql/labs/my-lab
-cp postgresql/labs/postgresql-for-newbies/lab-data.json postgresql/labs/my-lab/   # start from an example
-echo '{}' > postgresql/labs/my-lab/scripts.json
+mkdir <stack>/labs/my-lab
+cp <stack>/labs/<existing-lab-set>/lab-data.json <stack>/labs/my-lab/   # start from an example
+echo '{}' > <stack>/labs/my-lab/scripts.json
 ```
 
 Reload the page and pick `my-lab` in **Lab set**. Edit `lab-data.json` with any editor; reload to
@@ -427,8 +425,8 @@ and *Compact*.
 
 `web-app/` stays untouched. Copy a stack directory and change three things:
 
-1. **The database service** in `podman-compose.yml`: stock image, ports, environment, volumes.
-   Keep the `web-app` service as it is and set `TERMINAL_HOST` to the new database service name.
+1. **The target service** in `podman-compose.yml`: stock image, ports, environment, volumes.
+   Keep the `web-app` service as it is and set `TERMINAL_HOST` to the new service name.
 2. **The wrapper** `db/entrypoint-ext.sh`: it must (a) provide a `ttyd` binary, (b) start `ttyd -p 7681 -W` running
    a login shell of the administration user - **in the background of the container**, after the product is ready if the shell needs it, (c) `exec` the image's original entrypoint.
    Mount it read-only and set it as `entrypoint:` in the compose file.
@@ -446,11 +444,11 @@ this file. Choose a free host port for the direct terminal.
 | Start everything | `podman-compose up -d` |
 | Stop, keep data | `podman-compose down` |
 | Start from scratch | `podman-compose down -v` (removes the volumes of the stack) |
-| Rebuild the console after changing `web-app/` | `podman-compose build web-app && podman-compose up -d --force-recreate web-app` |
+| Rebuild the console after changing `web-app/` | `podman-compose build web-app && podman-compose up -d --force-recreate web-app` (on Windows use `.\build-multiarch.ps1`) |
 | Apply `.env` changes | `podman-compose up -d --force-recreate` |
-| Logs | `podman logs -f lab-console` / `podman logs -f <db-container>` |
-| Open a shell as root in the database container | `podman exec -it <db-container> bash` |
-| Console health | `curl http://localhost:8888/health` (only the console; the database is not probed) |
+| Logs | `podman logs -f lab-console` / `podman logs -f <service-container>` |
+| Open a shell as root in the target container | `podman exec -it <service-container> bash` |
+| Console health | `curl http://localhost:8888/health` (only the console; the target service is not probed) |
 | Switch stack | `podman-compose down` in the running stack, then `up -d` in the other |
 
 Lab text changes need **no restart**: edit `lab-data.json` and reload the page.
@@ -467,9 +465,7 @@ Lab text changes need **no restart**: edit `lab-data.json` and reload the page.
   PLATFORMS="linux/amd64" ./build-multiarch.sh          # one chosen platform only
   ```
   Then set `WEB_IMAGE` in `.env` to the name the script built.
-* **Database images** differ: PostgreSQL is multi-arch; Informix and Db2 are `linux/amd64` only and
-  are **emulated on Apple Silicon** (slower; see their `NOTES.md`). The wrapper downloads the ttyd
-  binary for the container's architecture.
+* **Target service images** differ by product: multi-arch images run natively on both Intel/AMD and Apple Silicon / ARM; `linux/amd64`-only images are **emulated on Apple Silicon** (slower; see their `NOTES.md`). The wrapper downloads the ttyd binary for the container's architecture.
 
 ### 10.1 Windows
 
@@ -477,12 +473,15 @@ Lab Console runs on Windows 10/11 (and Windows Server) because **everything runs
 Windows only hosts podman and the browser. The compose files, the wrapper scripts and the lab
 data need no change.
 
+> **Important — Building the web-app image on Windows:**
+> For Windows deployment, the local console image (`localhost/lab-console:latest`) **must be created using the [`build-multiarch.ps1`](build-multiarch.ps1) script** from the repository root rather than `podman compose build`. Run `.\build-multiarch.ps1` before starting your compose stack.
+
 **One-time setup**
 
 1. Install **Podman** (Podman Desktop or `winget install RedHat.Podman`) and create/start the Linux VM.
    WSL 2 is the default backend and is recommended; Hyper-V also works:
    ```powershell
-   podman machine init --rootful      # rootful is needed for the privileged Informix / Db2 containers
+   podman machine init --rootful      # rootful is needed if your stack uses privileged containers
    podman machine start
    podman info                        # must print without errors
    ```
@@ -494,14 +493,18 @@ data need no change.
    care of this. If you copied the folder by other means (zip, editor that saves CRLF), the wrapper
    fails with `\r: command not found` - convert `*/db/entrypoint-ext.sh` back to LF.
 
-**Daily use** (PowerShell, inside the stack directory)
+**Daily use** (PowerShell)
 
-```powershell
-cd postgresql                          # or: informix, db2
-Copy-Item .env.example .env            # Informix / Db2: edit .env and set DB_LICENSE=accept
-podman compose -f podman-compose.yml build web-app
-podman compose -f podman-compose.yml up -d
-```
+1. Build the local console image once from the repository root:
+   ```powershell
+   .\build-multiarch.ps1
+   ```
+2. Start the desired stack:
+   ```powershell
+   cd postgresql                          # or: informix, db2, etc.
+   Copy-Item .env.example .env            # edit .env if required (e.g. set DB_LICENSE=accept)
+   podman compose -f podman-compose.yml up -d
+   ```
 
 Open **http://localhost:8888**. All other commands in this README work the same way: replace
 `podman-compose <args>` by `podman compose -f podman-compose.yml <args>`
@@ -510,20 +513,20 @@ original spelling works too. The commands from section 9 (`podman logs`, `podman
 unchanged; in PowerShell write `curl.exe http://localhost:8888/health` (plain `curl` is an alias of
 `Invoke-WebRequest`).
 
-Multi-arch image build: `.\build-multiarch.ps1` (same parameters as the shell script: `-Push <registry/name:tag>`,
-`$env:PLATFORMS`, `$env:IMAGE`).
+Multi-arch image build: `.\build-multiarch.ps1` (supports `-Push <registry/name:tag>`, `$env:PLATFORMS`, `$env:IMAGE`).
 
 **Windows specifics**
 
 | Topic | Notes |
 |---|---|
+| Console image build | Always build the local `web-app` image using **[`build-multiarch.ps1`](build-multiarch.ps1)** from the repository root. |
 | Containers | Unchanged - Linux containers inside the podman machine. Windows containers are **not** supported. |
 | Host folders | `./db/entrypoint-ext.sh` and `LABS_DIR` are bind-mounted from the Windows disk into the VM. Keep the repository on a local drive (e.g. `C:\Users\<you>\lab-console`); network drives and `\\server\share` paths do not mount. In `.env` write `LABS_DIR` with forward slashes, e.g. `LABS_DIR=C:/labs/informix`. |
-| Data | Databases live in **named volumes** inside the VM (not on the NTFS disk), so file-permission and performance problems of Windows bind mounts do not occur. `down -v` deletes them. |
-| Ports | `8888`, `8889` and the database ports must be free on Windows. Check with `netstat -ano \| findstr :8888`. Hyper-V can reserve port ranges (`netsh int ipv4 show excludedportrange protocol=tcp`); change the port in `.env` if one is excluded. |
+| Data | Services store data in **named volumes** inside the VM (not on the NTFS disk), so file-permission and performance problems of Windows bind mounts do not occur. `down -v` deletes them. |
+| Ports | `8888`, `8889` and the service ports must be free on Windows. Check with `netstat -ano \| findstr :8888`. Hyper-V can reserve port ranges (`netsh int ipv4 show excludedportrange protocol=tcp`); change the port in `.env` if one is excluded. |
 | `localhost` | With WSL 2 the published ports are reachable as `http://localhost:8888` from the Windows browser. If not, use the IP of `podman machine ssh -- hostname -I`. |
-| Memory | Give the VM enough RAM: `podman machine set --memory 8192` (Db2 and Informix need about 4-6 GB). WSL 2 can also be limited in `%UserProfile%\.wslconfig`. |
-| Architecture | Windows on Intel/AMD runs the amd64 database images natively. Windows on ARM emulates them (slow, like Apple Silicon). |
+| Memory | Give the VM enough RAM: `podman machine set --memory 8192` (see stack's `NOTES.md` for specific requirements). WSL 2 can also be limited in `%UserProfile%\.wslconfig`. |
+| Architecture | Windows on Intel/AMD runs amd64 images natively. Windows on ARM emulates them (slow, like Apple Silicon). |
 | Line endings | Files that run in the container (`*.sh`, `.env`, `*.yml`, `*.json`, `Dockerfile`, nginx template) must be LF. `.gitattributes` enforces it. |
 | Alternative | If anything on the Windows side is troublesome, open a **WSL 2 Linux distribution**, clone the repository there (in the Linux file system, e.g. `~/lab-console`) and follow the Linux instructions unchanged. |
 
@@ -533,10 +536,10 @@ Multi-arch image build: `.\build-multiarch.ps1` (same parameters as the shell sc
 
 This is a **training environment**. Treat it that way:
 
-* The terminal gives **full shell access** to the database container, **without a login**, to anyone who can open
+* The terminal gives **full shell access** to the target container, **without a login**, to anyone who can open
   `http://<host>:8888/terminal/` or the direct ttyd port. Do not expose the console or the published ports to an untrusted network.
-* The database containers run **privileged** where the product needs it (Informix, Db2).
-* Passwords in `.env.example` are lab values (`db2lab123`, `postgres`, ...). Do not reuse them.
+* Target containers run **privileged** where the product needs it (see stack `NOTES.md`).
+* Passwords in sample `.env` files are lab values. Do not reuse them.
 * The lab folder is mounted **read-only**; the editor stores changes in the browser only.
 * The stock vendor images are not modified, but the wrapper **downloads the ttyd binary from GitHub** at start.
 
@@ -546,22 +549,22 @@ This is a **training environment**. Treat it that way:
 
 | Symptom | Likely cause and fix |
 |---|---|
-| Right pane says *"Terminal host ... is not reachable"* (503) | The database container is not running or ttyd has not started yet (first start, or the licence was not accepted). Check `podman ps`, `podman logs <db-container>`, then press **Reconnect**. |
-| Database container exits at once (Informix, Db2) | `DB_LICENSE` is empty. Set `DB_LICENSE=accept` in `.env`. |
+| Right pane says *"Terminal host ... is not reachable"* (503) | The target container is not running or ttyd has not started yet (first start, or licence was not accepted). Check `podman ps`, `podman logs <service-container>`, then press **Reconnect**. |
+| Container exits immediately at start | `DB_LICENSE` (or required configuration) is empty. Set required variables in `.env` (see stack's `NOTES.md`). |
 | Terminal never appears; log says *could not download ttyd* | No internet access from the container on the first start. Fix the network or place a ttyd binary at the path used by the wrapper. |
 | *"No lab material found"* | `LABS_DIR` does not contain sub-folders with a `lab-data.json`, or the folder is not mounted (check the path and the `:z` SELinux option on Linux). |
 | Lab text changed on disk but the page shows the old text | A browser copy from the editor is in use (*Custom Config* badge). Click **✕** next to it. |
 | A click does nothing | The terminal iframe is not connected. Press **Reconnect** or reload. In split labs click into the right terminal once. |
-| Port already in use | Another stack or program uses `8888`, `8889` or the database port. Stop it (`podman-compose down` in the other stack directory) or change the port in `.env`. |
+| Port already in use | Another stack or program uses `8888`, `8889` or the service port. Stop it (`podman-compose down` in the other stack directory) or change the port in `.env`. |
 | Stack A started while stack B is running | The console container name and ports are the same in every stack. Stop B first. |
-| Slow database start on Apple Silicon | The amd64 image is emulated; allow several minutes on the first start (Db2). |
-| Windows: `\r: command not found` / `bad interpreter` in the database log | The wrapper script was saved with CRLF line endings. Re-checkout with the repository's `.gitattributes`, or convert `db/entrypoint-ext.sh` to LF. |
+| Slow container start on Apple Silicon / ARM | The amd64 image is emulated; see stack's `NOTES.md`. |
+| Windows: `\r: command not found` / `bad interpreter` in the container log | The wrapper script was saved with CRLF line endings. Re-checkout with the repository's `.gitattributes`, or convert `db/entrypoint-ext.sh` to LF. |
 | Windows: `podman-compose` fails with *invalid volume* / a `C:\...` path | Old `podman-compose` versions mis-parse drive letters. Use `podman compose -f podman-compose.yml ...` with Docker Compose as provider, or run from WSL 2. |
-| Windows: `Error: ... requires a rootful machine` / privileged container fails (Informix, Db2) | `podman machine set --rootful`, then restart the machine. |
+| Windows: `Error: ... requires a rootful machine` / privileged container fails | `podman machine set --rootful`, then restart the machine. |
 | Windows: `http://localhost:8888` does not open | Port reserved or used on Windows (see section 10.1), or the podman machine is stopped (`podman machine start`). |
 | Everything changed unexpectedly | Start from scratch with `podman-compose down -v` and run the labs again in order. |
 
-Database-specific problems are in the `NOTES.md` of the stack:
+Stack-specific details and troubleshooting are in the `NOTES.md` of each stack:
 [informix](informix/NOTES.md), [postgresql](postgresql/NOTES.md), [db2](db2/NOTES.md).
 
 ---
@@ -573,10 +576,10 @@ This covers everything in this repository: the console (`web-app/`), the compose
 scripts, the lab sets (`*/labs/`), the documentation and the scripts. You may use, modify and
 redistribute it, also commercially, under the terms of that license.
 
-**Not covered:** the database products. The stack only pulls the vendors' **stock images**
-(PostgreSQL, IBM Informix Developer Edition, IBM Db2 Community Edition) and downloads the `ttyd`
-binary (MIT) at run time. They remain under their own licenses; the IBM images require you to accept
-the IBM license (`DB_LICENSE=accept`). Product names are trademarks of their owners; this project is
+**Not covered:** third-party products and container images. Stacks pull stock vendor images
+(e.g. PostgreSQL, IBM Informix Developer Edition, IBM Db2 Community Edition) and download the `ttyd`
+binary (MIT) at run time. They remain under their own licenses; proprietary images may require you to accept
+vendor license terms (e.g. `DB_LICENSE=accept`). Product names are trademarks of their owners; this project is
 independent of them.
 
 Contributions are welcome - for example new lab sets, corrections of command output for another
